@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v11.10 — PRO STUDIO, SELF-HOSTED CAPTCHA, ZERO-POPUP MEDIA & FORENSIC PDF
+// KIZA v11.11 — ZERO-POPUP MEDIA STUDIO, CAPTCHA, SAVED FILE REPLAY & FORENSIC PDF
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -12,10 +12,10 @@ let attachmentScanPromise = null;
 let lastCompiledFileCache = null;
 let currentSandboxCodeObj = { lang: "html", code: "", filename: "index.html" };
 let generatedCodeSnippetsStore = [];
+const savedChatFileCacheStore = [];
 const activeChartInstances = {};
 const webImageCache = {};
 let isSplitStudioActive = false;
-let kizaPuterQuotaDepleted = false;
 
 // ==========================================================
 // SELF-HOSTED CRYPTOGRAPHIC SVG CAPTCHA (AUTO-MOUNTED INTO #authModal)
@@ -31,7 +31,6 @@ function updateKizaCaptchaUI(token, svgDataUrl) {
 }
 
 async function refreshKizaAuthCaptcha() {
-    const imgEl = document.getElementById('kizaCaptchaImg');
     const stEl = document.getElementById('kizaCaptchaStatus');
     if (stEl) stEl.textContent = "Loading code...";
     try {
@@ -53,7 +52,6 @@ async function refreshKizaAuthCaptcha() {
     const rawFetch = window.fetch.bind(window);
     window.__kizaRawFetchForCaptcha = rawFetch;
 
-    // Intercept /api/auth POSTs cleanly so auth.js works with zero edits
     window.fetch = async function(input, init) {
         const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
         if (urlStr.includes("/api/auth") && init && String(init.method || "GET").toUpperCase() === "POST" && typeof init.body === "string") {
@@ -64,10 +62,7 @@ async function refreshKizaAuthCaptcha() {
                 if (!kizaCaptchaToken) await refreshKizaAuthCaptcha();
                 if (!ans || ans.length < 4) {
                     const errEl = document.getElementById('authError');
-                    if (errEl) {
-                        errEl.style.color = "var(--danger)";
-                        errEl.innerText = "🛡️ Please enter the 5-character CAPTCHA code.";
-                    }
+                    if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "🛡️ Please enter the 5-character CAPTCHA code."; }
                     if (inpEl) inpEl.focus();
                     return new Response(
                         JSON.stringify({ success: false, captcha_failed: true, message: "🛡️ Please enter the 5-character CAPTCHA code." }),
@@ -81,11 +76,8 @@ async function refreshKizaAuthCaptcha() {
                 const resp = await rawFetch(input, init);
                 try {
                     const data = await resp.clone().json();
-                    if (data && data.captcha_token && data.captcha_image) {
-                        updateKizaCaptchaUI(data.captcha_token, data.captcha_image);
-                    } else if (!data || !data.success) {
-                        refreshKizaAuthCaptcha();
-                    }
+                    if (data && data.captcha_token && data.captcha_image) updateKizaCaptchaUI(data.captcha_token, data.captcha_image);
+                    else if (!data || !data.success) refreshKizaAuthCaptcha();
                 } catch (e) {}
                 return resp;
             } catch (e) {}
@@ -114,14 +106,9 @@ async function refreshKizaAuthCaptcha() {
         `;
         errAnchor.parentNode.insertBefore(box, errAnchor);
 
-        const capInp = document.getElementById('kizaCaptchaInput');
-        if (capInp) {
-            capInp.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter' && typeof performAuth === 'function') performAuth();
-            });
-        }
-
-        // Refresh CAPTCHA whenever the auth modal opens
+        document.getElementById('kizaCaptchaInput')?.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && typeof performAuth === 'function') performAuth();
+        });
         const obs = new MutationObserver(() => {
             if (authModal.style.display !== 'none' && !kizaCaptchaToken) refreshKizaAuthCaptcha();
         });
@@ -137,10 +124,10 @@ async function refreshKizaAuthCaptcha() {
 // UNIFIED CONTINUITY & FORMAT-CLONING STATE
 // ==========================================================
 let kizaContinuityState = {
-    type: null,          // 'image' | 'video' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'txt'
+    type: null,
     title: "",
-    imageBase64: null,   // Latest uploaded/generated image OR video keyframe
-    videoMeta: null,     // { duration, width, height }
+    imageBase64: null,
+    videoMeta: null,
     lastPrompt: "",
     docExt: "",
     docTheme: "cyber_dark",
@@ -180,25 +167,6 @@ function getActiveContinuityPayload() {
         continuity_image_base64: kizaContinuityState.imageBase64 || null,
         continuity_doc_context: docCtx
     };
-}
-
-function captureImageElementToDataUrl(imgEl) {
-    try {
-        if (!imgEl) return null;
-        if (imgEl.src && imgEl.src.startsWith("data:image/")) return imgEl.src;
-        const c = document.createElement('canvas');
-        const maxDim = 960;
-        let w = imgEl.naturalWidth || 768, h = imgEl.naturalHeight || 768;
-        if (w > maxDim || h > maxDim) {
-            if (w > h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
-            else { w = Math.round(w * (maxDim / h)); h = maxDim; }
-        }
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(imgEl, 0, 0, w, h);
-        return c.toDataURL('image/jpeg', 0.85);
-    } catch (e) {
-        return (imgEl?.src && imgEl.src.startsWith("data:image/")) ? imgEl.src : null;
-    }
 }
 
 const THEME_PALETTES = {
@@ -245,7 +213,7 @@ const FILE_TYPE_FORMATS = {
 };
 
 // ==========================================================
-// FREE AI PICTURE & VIDEO GENERATOR (ZERO-POPUP SERVER-FIRST + QUOTA GUARD)
+// UNLIMITED ZERO-POPUP AI IMAGE & MULTI-SCENE .WEBM VIDEO ENGINE
 // ==========================================================
 function downloadMediaUrlHelper(mediaUrl, filename) {
     if (!mediaUrl) return;
@@ -254,26 +222,25 @@ function downloadMediaUrlHelper(mediaUrl, filename) {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
-async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null) {
+async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null, isFromHistory = false) {
     const cleanPrompt = String(promptStr || "").trim();
     if (!cleanPrompt && !serverImageBase64) return;
     const logBox = document.getElementById('actionLog');
     if (!logBox) return;
 
-    const isImgEdit = Boolean(editSourceBase64);
     const cardId = "kiza_img_" + Date.now() + "_" + Math.floor(Math.random() * 999);
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ ${isImgEdit ? 'CONTINUITY IMAGE EDIT' : 'FREE AI IMAGE STUDIO'}</span>
+                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ ${isFromHistory ? 'SAVED AI IMAGE' : 'UNLIMITED AI IMAGE STUDIO'}</span>
                 <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
         </div>
-        <div id="${cardId}_body" style="min-height:180px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; align-items:center; justify-content:center; padding:12px; text-align:center; font-size:12px; color:var(--text-muted);">
-            🎨 ${isImgEdit ? 'Applying continuity edit...' : 'Generating HD picture (Server FLUX / AI Horde)...'}
+        <div id="${cardId}_body" style="min-height:160px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; align-items:center; justify-content:center; padding:12px; text-align:center; font-size:12px; color:var(--text-muted);">
+            🎨 Rendering HD picture...
         </div>
     `;
     logBox.appendChild(card);
@@ -282,80 +249,99 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
     const bodyEl = document.getElementById(`${cardId}_body`);
     const actEl = document.getElementById(`${cardId}_actions`);
 
-    const mountFinalImage = (imgElOrUrl) => {
-        const srcUrl = (typeof imgElOrUrl === "string") ? imgElOrUrl : (imgElOrUrl?.src || "");
-        if (!srcUrl) return false;
-        bodyEl.innerHTML = "";
-        const img = (imgElOrUrl instanceof HTMLImageElement) ? imgElOrUrl : document.createElement('img');
-        if (typeof imgElOrUrl === "string") img.src = srcUrl;
-        img.alt = cleanPrompt;
-        img.style.cssText = "max-width:100%; max-height:460px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
-        bodyEl.appendChild(img);
-
-        const saveContinuitySnap = () => {
-            const snap = captureImageElementToDataUrl(img) || (typeof imgElOrUrl === "string" && imgElOrUrl.startsWith("data:") ? imgElOrUrl : null);
-            kizaContinuityState = { ...kizaContinuityState, type: "image", title: cleanPrompt.slice(0, 48), imageBase64: snap || kizaContinuityState.imageBase64, lastPrompt: cleanPrompt };
-        };
-        if (img.complete) saveContinuitySnap();
-        else img.onload = saveContinuitySnap;
-
-        const safeName = `KIZA_Art_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Image'}.png`;
-        actEl.innerHTML = `
-            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit</button>
-            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
-            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
-            <button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save PNG</button>
-        `;
-        document.getElementById(`${cardId}_edit`).onclick = () => { saveContinuitySnap(); prefillInput("Edit this image: "); };
-        document.getElementById(`${cardId}_clone`).onclick = () => { saveContinuitySnap(); prefillInput("Copy this image's exact style and format for "); };
-        document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(img.src, safeName);
-        document.getElementById(`${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${cleanPrompt}`; submitCommand(); };
-        if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
-        logBox.scrollTop = logBox.scrollHeight;
-        return true;
-    };
-
-    if (serverImageBase64) { mountFinalImage(serverImageBase64); return; }
-
-    const renderServerRetryBox = (noteHtml) => {
-        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">${noteHtml}</div>`;
-        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a picture of ' + cleanPrompt)}; submitCommand();">🔄 Retry Server</button>`;
-    };
-
-    if (kizaPuterQuotaDepleted || typeof puter === "undefined" || !puter.ai || typeof puter.ai.txt2img !== "function") {
-        renderServerRetryBox(
-            `⚠️ Server image queue was busy and Puter browser fallback is paused to avoid Low-Balance popups.<br>` +
-            `Tap <b>🔄 Retry Server</b> (uses free AI Horde / Cloudflare FLUX / HF_TOKEN).`
-        );
+    if (!serverImageBase64) {
+        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Free GPU workers were busy for this request. Tap <b>🔄 Retry</b> (zero popups, no balance caps).</div>`;
+        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a picture of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
 
+    bodyEl.innerHTML = "";
+    const img = document.createElement('img');
+    img.src = serverImageBase64;
+    img.alt = cleanPrompt;
+    img.style.cssText = "max-width:100%; max-height:460px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
+    bodyEl.appendChild(img);
+
+    const saveSnap = () => {
+        kizaContinuityState = { ...kizaContinuityState, type: "image", title: cleanPrompt.slice(0, 48), imageBase64: serverImageBase64, lastPrompt: cleanPrompt };
+    };
+    saveSnap();
+
+    const safeName = `KIZA_Art_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Image'}.png`;
+    actEl.innerHTML = `
+        <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit</button>
+        <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
+        <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
+        <button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save PNG</button>
+    `;
+    document.getElementById(`${cardId}_edit`).onclick = () => { saveSnap(); prefillInput("Edit this image: "); };
+    document.getElementById(`${cardId}_clone`).onclick = () => { saveSnap(); prefillInput("Copy this image's exact style and format for "); };
+    document.getElementById(`${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${cleanPrompt}`; submitCommand(); };
+    document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(serverImageBase64, safeName);
+    if (!isFromHistory && typeof playTacticalSFX === "function") playTacticalSFX("complete");
+    logBox.scrollTop = logBox.scrollHeight;
+}
+
+async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
+    const imgs = await Promise.all(frameDataUrls.map(src => new Promise((res) => {
+        const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src;
+    }))).then(arr => arr.filter(Boolean));
+    if (!imgs.length) return null;
+
+    const W = 768, H = 432, fps = 24, secPerShot = 2.2, fadeSec = 0.45;
+    const totalFrames = Math.round(imgs.length * secPerShot * fps);
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const drawShot = (img, progress, alpha = 1, panDir = 1) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const zoom = 1.0 + progress * 0.12;
+        const baseScale = Math.max(W / (img.naturalWidth || W), H / (img.naturalHeight || H)) * zoom;
+        const dw = (img.naturalWidth || W) * baseScale, dh = (img.naturalHeight || H) * baseScale;
+        const shiftX = (progress - 0.5) * 28 * panDir;
+        ctx.drawImage(img, (W - dw) / 2 + shiftX, (H - dh) / 2, dw, dh);
+        ctx.restore();
+    };
+
+    if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return null;
+    let mime = "video/webm";
+    if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9")) mime = "video/webm;codecs=vp9";
+    else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8")) mime = "video/webm;codecs=vp8";
+
     try {
-        let imgEl = null;
-        try {
-            imgEl = await puter.ai.txt2img(cleanPrompt, { model: "black-forest-labs/flux-schnell" });
-        } catch (e1) {
-            if (/credit|balance|funding|billing|upgrade|402/i.test(String(e1?.message || e1 || ""))) throw e1;
-            imgEl = await puter.ai.txt2img(cleanPrompt);
+        const stream = canvas.captureStream(fps);
+        const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2400000 });
+        const chunks = [];
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        const donePromise = new Promise(res => {
+            recorder.onstop = () => res(chunks.length ? URL.createObjectURL(new Blob(chunks, { type: "video/webm" })) : null);
+        });
+        recorder.start();
+
+        for (let f = 0; f < totalFrames; f++) {
+            const t = f / fps;
+            const shotIdx = Math.min(imgs.length - 1, Math.floor(t / secPerShot));
+            const localT = t - shotIdx * secPerShot;
+            const prog = Math.min(1, localT / secPerShot);
+            ctx.fillStyle = "#040814"; ctx.fillRect(0, 0, W, H);
+            drawShot(imgs[shotIdx], prog, 1, shotIdx % 2 === 0 ? 1 : -1);
+            if (shotIdx < imgs.length - 1 && localT > (secPerShot - fadeSec)) {
+                const blend = (localT - (secPerShot - fadeSec)) / fadeSec;
+                drawShot(imgs[shotIdx + 1], 0, Math.min(1, Math.max(0, blend)), (shotIdx + 1) % 2 === 0 ? 1 : -1);
+            }
+            await new Promise(r => setTimeout(r, Math.round(1000 / fps)));
         }
-        if (!mountFinalImage(imgEl)) renderServerRetryBox("⚠️ Image generator returned empty. Tap <b>🔄 Retry Server</b>.");
-    } catch (err) {
-        const errMsg = String(err?.message || err || "Generation failed");
-        if (/credit|balance|funding|billing|upgrade|402/i.test(errMsg)) {
-            kizaPuterQuotaDepleted = true;
-            renderServerRetryBox(
-                `⚠️ Puter free balance is empty — switched to <b>server-only image mode</b> so the Low-Balance popup will not appear again.<br>` +
-                `Add free <b>CF_ACCOUNT_ID + CF_API_TOKEN</b> (Cloudflare 10k free Neurons/day) or <b>HF_TOKEN</b> in Render for instant FLUX, or tap <b>🔄 Retry Server</b>.`
-            );
-        } else {
-            renderServerRetryBox(`⚠️ Could not generate image: ${escapeHtml(errMsg)}`);
-        }
+        recorder.stop();
+        return await donePromise;
+    } catch (e) {
+        return null;
     }
 }
 
-async function generateAndRenderFreeVideoCard(promptStr, refImageBase64 = null) {
+async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isFromHistory = false) {
     const cleanPrompt = String(promptStr || "").trim();
-    if (!cleanPrompt) return;
     const logBox = document.getElementById('actionLog');
     if (!logBox) return;
 
@@ -365,14 +351,13 @@ async function generateAndRenderFreeVideoCard(promptStr, refImageBase64 = null) 
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:#ffffff; background:linear-gradient(135deg, #4f46e5, #0284c7); padding:3px 9px; border-radius:6px;">🎬 ${refImageBase64 ? 'CONTINUITY VIDEO STUDIO' : 'FREE AI VIDEO STUDIO'}</span>
+                <span style="font-size:10px; font-weight:800; color:#fff; background:linear-gradient(135deg,#4f46e5,#0284c7); padding:3px 9px; border-radius:6px;">🎬 ${isFromHistory ? 'SAVED AI VIDEO' : 'UNLIMITED CINEMATIC VIDEO STUDIO'}</span>
                 <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
         </div>
-        <div id="${cardId}_body" style="min-height:200px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:14px; text-align:center; font-size:12px; color:var(--text-muted);">
-            <div>🎥 Rendering AI video clip via Puter.js...</div>
-            <div style="font-size:10.5px; opacity:0.8;">Video clips usually take 20–60 seconds.</div>
+        <div id="${cardId}_body" style="min-height:190px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; align-items:center; justify-content:center; padding:14px; text-align:center; font-size:12px; color:var(--text-muted);">
+            🎥 Encoding multi-scene animated video clip (zero popups)...
         </div>
     `;
     logBox.appendChild(card);
@@ -381,72 +366,43 @@ async function generateAndRenderFreeVideoCard(promptStr, refImageBase64 = null) 
     const bodyEl = document.getElementById(`${cardId}_body`);
     const actEl = document.getElementById(`${cardId}_actions`);
 
-    if (kizaPuterQuotaDepleted) {
-        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Your Puter free balance is depleted, so AI video is paused (images still run free server-side). Sign in with a fresh Puter account or click Retry below if topped up.</div>`;
-        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="kizaPuterQuotaDepleted=false; generateAndRenderFreeVideoCard(${JSON.stringify(cleanPrompt)})">🔄 Retry Video</button>`;
-        return;
-    }
-    if (typeof puter === "undefined" || !puter.ai || typeof puter.ai.txt2vid !== "function") {
-        bodyEl.innerHTML = `<span style="color:var(--danger);">⚠️ Puter.js Video Engine didn't load. Refresh and retry.</span>`;
+    if (!Array.isArray(framesArray) || !framesArray.length) {
+        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Free GPU workers were busy while rendering scenes. Tap <b>🔄 Retry</b> (zero popups, unlimited uses).</div>`;
+        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a video of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
 
-    try {
-        let videoEl = null;
-        if (refImageBase64 && refImageBase64.startsWith("data:image/")) {
-            try { videoEl = await puter.ai.txt2vid(cleanPrompt, { input_reference: refImageBase64 }); }
-            catch (eRef) {
-                if (/credit|balance|funding|billing|upgrade|402/i.test(String(eRef?.message || eRef || ""))) throw eRef;
-                videoEl = null;
-            }
-        }
-        if (!videoEl) videoEl = await puter.ai.txt2vid(cleanPrompt);
+    const blobUrl = await synthesizeCinematicWebmFromFrames(framesArray);
+    const firstFrame = framesArray[0];
+    const saveVidSnap = () => {
+        kizaContinuityState = { ...kizaContinuityState, type: "video", title: cleanPrompt.slice(0, 48), imageBase64: firstFrame, videoMeta: { duration: Math.round(framesArray.length * 2.2), width: 768, height: 432 }, lastPrompt: cleanPrompt };
+    };
+    saveVidSnap();
 
-        if (videoEl && (videoEl.src || videoEl.querySelector?.('source'))) {
-            videoEl.controls = true; videoEl.playsInline = true; videoEl.loop = true; videoEl.crossOrigin = "anonymous";
-            videoEl.style.cssText = "width:100%; max-height:420px; border-radius:10px; background:#000; display:block; margin:0 auto;";
-            bodyEl.innerHTML = "";
-            bodyEl.appendChild(videoEl);
+    if (blobUrl) {
+        bodyEl.innerHTML = "";
+        const vid = document.createElement('video');
+        vid.src = blobUrl; vid.controls = true; vid.loop = true; vid.autoplay = !isFromHistory; vid.muted = true; vid.playsInline = true;
+        vid.style.cssText = "width:100%; max-height:420px; border-radius:10px; background:#000; display:block;";
+        bodyEl.appendChild(vid);
 
-            const saveVidContinuity = () => {
-                let frameB64 = refImageBase64 || kizaContinuityState.imageBase64;
-                try {
-                    if (videoEl.videoWidth > 0) {
-                        const c = document.createElement('canvas');
-                        const maxW = 720, sc = Math.min(1, maxW / videoEl.videoWidth);
-                        c.width = Math.round(videoEl.videoWidth * sc); c.height = Math.round(videoEl.videoHeight * sc);
-                        c.getContext('2d').drawImage(videoEl, 0, 0, c.width, c.height);
-                        frameB64 = c.toDataURL('image/jpeg', 0.80);
-                    }
-                } catch (e) {}
-                kizaContinuityState = { ...kizaContinuityState, type: "video", title: cleanPrompt.slice(0, 48), imageBase64: frameB64, videoMeta: { duration: Math.round(videoEl.duration || 5), width: videoEl.videoWidth || 1280, height: videoEl.videoHeight || 720 }, lastPrompt: cleanPrompt };
-            };
-            videoEl.addEventListener('loadeddata', saveVidContinuity, { once: true });
-            saveVidContinuity();
-
-            const vidSrc = videoEl.src || videoEl.querySelector('source')?.src || "";
-            const safeName = `KIZA_Video_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 22) || 'Clip'}.mp4`;
-            actEl.innerHTML = `
-                <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit Video</button>
-                <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
-                <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
-                ${vidSrc ? `<button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save MP4</button>` : ''}
-            `;
-            document.getElementById(`${cardId}_edit`).onclick = () => { saveVidContinuity(); prefillInput("Edit this video: "); };
-            document.getElementById(`${cardId}_clone`).onclick = () => { saveVidContinuity(); prefillInput("Copy this video's style and format to generate a video of "); };
-            if (vidSrc) document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(vidSrc, safeName);
-            document.getElementById(`${cardId}_regen`).onclick = () => generateAndRenderFreeVideoCard(cleanPrompt, refImageBase64);
-            if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
-            logBox.scrollTop = logBox.scrollHeight;
-        } else {
-            bodyEl.innerHTML = `<span style="color:var(--warning);">⚠️ Video generator returned no clip.</span>`;
-        }
-    } catch (err) {
-        const msg = String(err?.message || err || "Quota reached");
-        if (/credit|balance|funding|billing|upgrade|402/i.test(msg)) kizaPuterQuotaDepleted = true;
-        bodyEl.innerHTML = `<div style="color:var(--warning);">⚠️ Video error: ${escapeHtml(msg)}</div>`;
-        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="kizaPuterQuotaDepleted=false; generateAndRenderFreeVideoCard(${JSON.stringify(cleanPrompt)})">🔄 Retry</button>`;
+        const safeName = `KIZA_Video_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 22) || 'Clip'}.webm`;
+        actEl.innerHTML = `
+            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit Video</button>
+            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
+            <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
+            <button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save Video</button>
+        `;
+        document.getElementById(`${cardId}_edit`).onclick = () => { saveVidSnap(); prefillInput("Edit this video: "); };
+        document.getElementById(`${cardId}_clone`).onclick = () => { saveVidSnap(); prefillInput("Copy this video's style to generate a video of "); };
+        document.getElementById(`${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a video of ${cleanPrompt}`; submitCommand(); };
+        document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(blobUrl, safeName);
+    } else {
+        bodyEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; width:100%;"><img src="${firstFrame}" style="max-width:100%; max-height:380px; border-radius:10px; margin:0 auto;"><div style="font-size:11px; color:var(--text-muted);">Storyboard rendered (${framesArray.length} scenes)</div></div>`;
+        actEl.innerHTML = `<button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" onclick="downloadMediaUrlHelper(${JSON.stringify(firstFrame)}, 'KIZA_Scene.png')">⬇️ Save Frame</button>`;
     }
+    if (!isFromHistory && typeof playTacticalSFX === "function") playTacticalSFX("complete");
+    logBox.scrollTop = logBox.scrollHeight;
 }
 
 // ==========================================================
@@ -1110,7 +1066,7 @@ function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null
 }
 
 // ==========================================================
-// STUDIO MODAL CONTROLLER & CRISP A4 PDF EXPORTER
+// STUDIO MODAL CONTROLLER & PER-CARD SAVED FILE REPLAY
 // ==========================================================
 async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
@@ -1131,6 +1087,25 @@ async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedIm
     if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
     renderInChatVisualFileCard(cleanExt, parsed.cleanTopic, rawContent, embeddedImgBase64, finalTheme, finalLayout);
     openFilePreviewModal();
+}
+
+function openSavedChatFileCard(idx, autoDownload = false, openSplit = false) {
+    const item = savedChatFileCacheStore[idx];
+    if (!item) return;
+    lastCompiledFileCache = { ...item, isPreRenderedAuditHtml: false };
+    kizaContinuityState = {
+        ...kizaContinuityState,
+        type: item.ext,
+        docExt: item.ext,
+        title: item.topic,
+        docTheme: item.styleTheme,
+        docLayout: item.layoutFormat,
+        docRawContent: item.rawContent,
+        docBlueprint: extractDocumentFormatBlueprint(item.rawContent, item.ext, item.topic)
+    };
+    openFilePreviewModal();
+    if (openSplit) toggleSplitStudioMode(true);
+    if (autoDownload) setTimeout(() => confirmAndDownloadPreviewedFile(), 250);
 }
 
 function switchPreviewExportFormat(newExt) {
@@ -1209,10 +1184,16 @@ async function confirmAndDownloadPreviewedFile() {
 }
 
 function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
+    let cleanExt = (ext || "pdf").toLowerCase().trim();
+    if (cleanExt === "doc") cleanExt = "docx";
+    if (cleanExt === "xls") cleanExt = "xlsx";
     const parsed = buildDecorativeReportHTML(topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat);
+    const fIdx = savedChatFileCacheStore.length;
+    savedChatFileCacheStore.push({ ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme, layoutFormat });
+
     const logBox = document.getElementById('actionLog'), card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
-    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border); padding-bottom:8px; margin-bottom:8px; flex-wrap:wrap; gap:6px;"><div><span style="font-size:10.5px; font-weight:700; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🎨 ${ext.toUpperCase()} Ready</span><div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openFilePreviewModal()">👁️ View & Edit</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="prefillInput('Copy this file format and make a new one on ')">📋 Copy Format</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="openFilePreviewModal(); toggleSplitStudioMode(true);">◧ Split View</button><button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="confirmAndDownloadPreviewedFile()">⬇️ Download .${ext.toUpperCase()}</button></div></div><div style="font-size:11.5px; color:var(--text-muted);">Edit in place, copy this exact format, or open Split View!</div>`;
+    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border); padding-bottom:8px; margin-bottom:8px; flex-wrap:wrap; gap:6px;"><div><span style="font-size:10.5px; font-weight:700; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🎨 ${cleanExt.toUpperCase()} Ready</span><div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false)">👁️ View & Edit</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false); closeFilePreviewModal(); prefillInput('Copy this file format and make a new one on ')">📋 Copy Format</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="openSavedChatFileCard(${fIdx}, false, true)">◧ Split View</button><button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, true, false)">⬇️ Download .${cleanExt.toUpperCase()}</button></div></div><div style="font-size:11.5px; color:var(--text-muted);">Edit in place, copy this exact format, or open Split View!</div>`;
     logBox.appendChild(card); logBox.scrollTop = logBox.scrollHeight;
 }
 
