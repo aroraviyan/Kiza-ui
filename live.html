@@ -226,7 +226,7 @@
                 <div class="status-chip" id="liveStatusChip">CONNECTING TO KIZA BRAIN...</div>
             </div>
 
-            <!-- 2. SHARED HYBRID AI WHITEBOARD (FLUX ART + VECTOR SVG + FREEHAND) -->
+            <!-- 2. SHARED HYBRID AI WHITEBOARD (SERVER FLUX/HORDE ART + VECTOR SVG + FREEHAND) -->
             <div class="whiteboard-stage" id="whiteboardStage">
                 <div class="wb-toolbar">
                     <div class="wb-tools-group">
@@ -331,7 +331,7 @@
         });
 
         // ==========================================================
-        // 1. DRAGGABLE CAMERA PiP (MOUSE & TOUCH POINTER EVENTS)
+        // 1. DRAGGABLE CAMERA PiP
         // ==========================================================
         (function initDraggableCameraPip() {
             const pip = document.getElementById("cameraPipBox");
@@ -514,7 +514,7 @@
         }
 
         // ==========================================================
-        // 3. HYBRID WHITEBOARD (FLUX ARTWORK + VECTOR SVG + SHAPES)
+        // 3. HYBRID WHITEBOARD (ZERO-POPUP SERVER ART + VECTOR SVG + FREEHAND)
         // ==========================================================
         const wbCanvas = document.getElementById("sharedWhiteboard"), wbCtx = wbCanvas.getContext("2d");
         let wbDrawing = false, wbColor = "#38bdf8", wbEraser = false, wbHistory = [], wbLastPos = null;
@@ -540,7 +540,7 @@
 
         function setWbColor(hex, el) { wbColor = hex; wbEraser = false; document.getElementById("wbEraserBtn").classList.remove("active"); document.querySelectorAll(".color-dot").forEach(d => d.classList.remove("active")); if (el) el.classList.add("active"); }
         function toggleWbEraser() { wbEraser = !wbEraser; document.getElementById("wbEraserBtn").classList.toggle("active", wbEraser); }
-        function saveWbSnapshot() { if (wbCanvas.width > 0) { wbHistory.push(wbCanvas.toDataURL()); if (wbHistory.length > 20) wbHistory.shift(); } }
+        function saveWbSnapshot() { if (wbCanvas.width > 0) { try { wbHistory.push(wbCanvas.toDataURL()); if (wbHistory.length > 20) wbHistory.shift(); } catch (e) {} } }
         function undoWbStroke() {
             if (!wbHistory.length) return;
             const last = wbHistory.pop();
@@ -637,42 +637,51 @@
             }
         }
 
-        // Engine 1: Real AI Illustration (FLUX Base64) Renderer onto Whiteboard
-        async function renderKizaImageOnWhiteboard(imgDataUrl, additive = false) {
-            if (!imgDataUrl) return;
+        function stampLoadedImageToCanvas(img, additive = false) {
+            const W = wbCanvas.width || 1000, H = wbCanvas.height || 600;
+            const natW = img.naturalWidth || img.width || 1024;
+            const natH = img.naturalHeight || img.height || 640;
+            saveWbSnapshot();
+            wbCtx.save();
+            wbCtx.globalCompositeOperation = "source-over";
+            if (!additive) wbCtx.clearRect(0, 0, W, H);
+            const pad = 20;
+            const scale = Math.min((W - pad * 2) / natW, (H - pad * 2) / natH);
+            const drawW = natW * scale;
+            const drawH = natH * scale;
+            const dx = (W - drawW) / 2;
+            const dy = (H - drawH) / 2;
+            wbCtx.beginPath();
+            if (wbCtx.roundRect) wbCtx.roundRect(dx, dy, drawW, drawH, 14);
+            else wbCtx.rect(dx, dy, drawW, drawH);
+            wbCtx.clip();
+            wbCtx.drawImage(img, dx, dy, drawW, drawH);
+            wbCtx.restore();
+        }
+
+        async function renderKizaImageOnWhiteboard(imgSource, additive = false) {
+            if (!imgSource) return;
             if (currentStageMode !== "whiteboard") {
                 setStageMode("whiteboard");
                 await new Promise(r => setTimeout(r, 160));
                 resizeWhiteboardCanvas();
             }
-            const W = wbCanvas.width || 1000, H = wbCanvas.height || 600;
+            if (imgSource instanceof HTMLImageElement && imgSource.complete && imgSource.naturalWidth > 0) {
+                stampLoadedImageToCanvas(imgSource, additive);
+                return;
+            }
+            const srcUrl = typeof imgSource === "string" ? imgSource : (imgSource.src || "");
+            if (!srcUrl) return;
             await new Promise((resolve) => {
                 const img = new Image();
-                img.onload = () => {
-                    saveWbSnapshot();
-                    wbCtx.save();
-                    wbCtx.globalCompositeOperation = "source-over";
-                    if (!additive) wbCtx.clearRect(0, 0, W, H);
-                    const pad = 20;
-                    const scale = Math.min((W - pad * 2) / img.naturalWidth, (H - pad * 2) / img.naturalHeight);
-                    const drawW = img.naturalWidth * scale;
-                    const drawH = img.naturalHeight * scale;
-                    const dx = (W - drawW) / 2;
-                    const dy = (H - drawH) / 2;
-                    wbCtx.beginPath();
-                    if (wbCtx.roundRect) wbCtx.roundRect(dx, dy, drawW, drawH, 14);
-                    else wbCtx.rect(dx, dy, drawW, drawH);
-                    wbCtx.clip();
-                    wbCtx.drawImage(img, dx, dy, drawW, drawH);
-                    wbCtx.restore();
-                    resolve();
-                };
+                if (!srcUrl.startsWith("data:")) img.crossOrigin = "anonymous";
+                img.onload = () => { stampLoadedImageToCanvas(img, additive); resolve(); };
                 img.onerror = () => resolve();
-                img.src = imgDataUrl;
+                img.src = srcUrl;
             });
         }
 
-        // Engine 2: High-Detail Vector SVG Renderer onto Whiteboard (Math/Science Diagrams)
+        // High-Detail Vector SVG Renderer (Math, Geometry, Circuits & Flowcharts)
         async function renderKizaSvgOnWhiteboard(svgString, additive = false) {
             if (!svgString || typeof svgString !== "string") return;
             if (currentStageMode !== "whiteboard") {
@@ -745,7 +754,6 @@
             }).filter(p => p && !isNaN(p[0]) && !isNaN(p[1]));
         }
 
-        // Engine 3: Fallback Canvas Primitives Renderer
         async function executeKizaWhiteboardCommands(commands) {
             if (!Array.isArray(commands) || !commands.length) return;
             if (currentStageMode !== "whiteboard") {
@@ -786,18 +794,10 @@
                 wbCtx.lineWidth = lw;
                 wbCtx.lineCap = "round";
                 wbCtx.lineJoin = "round";
-                if (cmd.glow) {
-                    wbCtx.shadowColor = col;
-                    wbCtx.shadowBlur = Number(cmd.glow) || 14;
-                }
+                if (cmd.glow) { wbCtx.shadowColor = col; wbCtx.shadowBlur = Number(cmd.glow) || 14; }
 
                 if (type === "clear") {
                     wbCtx.clearRect(0, 0, W, H);
-                } else if (type === "svg_path" && cmd.d && typeof Path2D !== "undefined") {
-                    wbCtx.scale(W / coordDiv, H / coordDiv);
-                    const p2d = new Path2D(cmd.d);
-                    if (cmd.fill) wbCtx.fill(p2d);
-                    if (cmd.stroke !== "none") wbCtx.stroke(p2d);
                 } else if (type === "line" || type === "arrow") {
                     const x1 = sx(cmd.x1), y1 = sy(cmd.y1), x2 = sx(cmd.x2), y2 = sy(cmd.y2);
                     if (![x1, y1, x2, y2].some(isNaN)) {
@@ -837,9 +837,7 @@
                         wbCtx.beginPath();
                         wbCtx.moveTo(sx(pts[0][0]), sy(pts[0][1]));
                         for (let i = 1; i < pts.length; i++) wbCtx.lineTo(sx(pts[i][0]), sy(pts[i][1]));
-                        if (type === "triangle" || type === "polygon" || cmd.closed === true || (type === "path" && pts.length === 3)) {
-                            wbCtx.closePath();
-                        }
+                        if (type === "triangle" || type === "polygon" || cmd.closed === true || (type === "path" && pts.length === 3)) wbCtx.closePath();
                         if (cmd.fill) { wbCtx.globalAlpha = 0.28; wbCtx.fill(); wbCtx.globalAlpha = 1; }
                         wbCtx.stroke();
                     }
@@ -866,6 +864,8 @@
                 await renderKizaSvgOnWhiteboard(data.draw_svg, Boolean(data.draw_additive));
             } else if (Array.isArray(data.draw_commands) && data.draw_commands.length > 0) {
                 await executeKizaWhiteboardCommands(data.draw_commands);
+            } else if (data.draw_image_prompt) {
+                document.getElementById("captionBox").textContent = "⚠️ Free GPU workers were momentarily busy—say the draw prompt again to retry (zero popups).";
             }
         }
 
@@ -988,7 +988,7 @@
                 replyTimeout = setTimeout(() => {
                     useHttpFallback = true;
                     sendLiveViaHttp(clean, frameObj);
-                }, 35000);
+                }, 50000);
                 return;
             }
             await sendLiveViaHttp(clean, frameObj);
@@ -1004,7 +1004,7 @@
                 ? `🎨 Generating illustration / diagram for "${cleanText}"...`
                 : `🧠 Thinking (${frameObj.source}): "${cleanText}"...`;
             const controller = new AbortController();
-            const httpTimer = setTimeout(() => controller.abort(), 35000);
+            const httpTimer = setTimeout(() => controller.abort(), 50000);
             try {
                 const t0 = performance.now();
                 const res = await fetch(`${SERVER_HTTP}/api/live/turn`, {
@@ -1042,7 +1042,7 @@
                 document.getElementById("liveOrb").classList.remove("thinking");
                 document.getElementById("liveStatusChip").textContent = "LIVE & READY";
                 document.getElementById("captionBox").textContent = e.name === "AbortError"
-                    ? "⚠️ Server took too long (>35s). Try again in a moment."
+                    ? "⚠️ Server took too long (>50s). Try again in a moment."
                     : `⚠️ Error: ${e.message}`;
             }
         }
