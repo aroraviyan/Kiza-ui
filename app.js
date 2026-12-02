@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v11.9 — MAIN WORKSPACE, CONTINUITY MEDIA/FILE STUDIO & CHAT ENGINE
+// KIZA v11.11 — MAIN WORKSPACE, UNLIMITED MEDIA STREAMER & SAVED-CHAT REPLAY
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -95,9 +95,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v11.9",
-        title: "Continuity Editing, Format/Style Cloning & Forensic Security PDF",
-        description: "Added end-to-end continuity editing & format cloning for images, videos, PDFs, Word (.docx), Excel (.xlsx), and PowerPoint (.pptx), video upload keyframe scanning, faithful cinematic prompt accuracy, and official KIZA SECURITY MANAGEMENT forensic PDF records.",
+        version: "v11.11",
+        title: "Zero Third-Party Popups, Unlimited Media & Persistent Saved-Chat Replay",
+        description: "Removed Puter.js completely to eliminate Low Balance and third-party popups, added unlimited server-side images + multi-scene animated .webm videos, encrypted PostgreSQL session_media persistence so images, videos & files reappear in saved chats, self-hosted SVG CAPTCHA, and KIZA SECURITY MANAGEMENT forensic PDFs.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -204,6 +204,7 @@ function extractFriendlyAssistantMessage(fullText) {
         .replace(/\[GENERATE_FILE:[^\]]+\]/g, '')
         .replace(/\[GENERATE_IMAGE:[^\]]+\]/gi, '')
         .replace(/\[GENERATE_VIDEO:[^\]]+\]/gi, '')
+        .replace(/\[MEDIA_ID:[^\]]+\]/gi, '')
         .replace(/\[CONTINUITY_EDIT\]/gi, '')
         .replace(/\[GENERATING_PDF:[^\]]+\]/g, '')
         .replace(/\[ZERO_TRUST_CONFIRM:[^\]]+\]/g, '')
@@ -221,8 +222,7 @@ function extractFriendlyAssistantMessage(fullText) {
 }
 
 function detectSpokenLangCode(text) {
-    const s = String(text || "");
-    const low = s.toLowerCase();
+    const s = String(text || ""), low = s.toLowerCase();
     if (/[\u0A00-\u0A7F]/.test(s)) return "pa-IN";
     if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
     if (/\b(kive|kiven|pra|paaji|paji|veere|bhaji|tusi|tussi|vadiya|wadhiya|kidda|kiddan|sat\s+sri\s+akal|changa|haanji|mainu|menu|tuada|tuhada|sadda|theek\s+aa|ki\s+haal)\b/i.test(low)) return "pa-IN";
@@ -238,8 +238,7 @@ function humanizeEmojisForSpeech(text) {
     s = s.replace(/[😮🤯😱🔥⚡]+/gu, " oooh, ");
     s = s.replace(/[😢😭😔💔]+/gu, " oh no, ");
     s = s.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ");
-    s = s.replace(/(\b(?:awww|ahhh|haha|oooh|oh no)\b,?\s*){2,}/gi, "$1");
-    return s.replace(/\s+/g, " ").trim();
+    return s.replace(/(\b(?:awww|ahhh|haha|oooh|oh no)\b,?\s*){2,}/gi, "$1").replace(/\s+/g, " ").trim();
 }
 
 function pickAuthenticIndianVoice(targetLang, voices) {
@@ -447,7 +446,7 @@ function toggleVisionDrawer() {
 }
 
 // ==========================================================
-// 5. SIDEBAR, PINNED, MEMORY VAULT, PERSONAS & TELEMETRY
+// 5. SIDEBAR, PERSISTENT SAVED-CHAT REPLAY, MEMORY VAULT & PERSONAS
 // ==========================================================
 function toggleSidebarCollapse() {
     const sb = document.getElementById('appSidebar'), bd = document.getElementById('sidebarBackdrop');
@@ -535,13 +534,20 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
     currentSessionId = sessionId;
     toggleMobileSidebar(false);
     const logBox = document.getElementById('actionLog');
-    logBox.innerHTML = `<div>> <b>[KIZA]:</b> Loading conversation...</div>`;
+    logBox.innerHTML = `<div>> <b>[KIZA]:</b> Loading conversation & saved media...</div>`;
     let historyArr = [];
+    let mediaMap = {};
     try {
         const targetU = (currentDBUser && currentDBUser !== "guest") ? currentDBUser : resolveDBUser(currentUser);
         const data = await (await fetch(`${SERVER_URL}/api/history/messages?session_id=${encodeURIComponent(sessionId)}&target_user=${encodeURIComponent(targetU)}`)).json();
-        if (data.success && Array.isArray(data.history)) { historyArr = data.history; safeSetItem(`kiza_offline_msgs_${sessionId}`, JSON.stringify(historyArr.slice(-40))); }
-    } catch (e) { historyArr = safeGetJSON(`kiza_offline_msgs_${sessionId}`, []); }
+        if (data.success && Array.isArray(data.history)) {
+            historyArr = data.history;
+            mediaMap = data.media_map || {};
+            safeSetItem(`kiza_offline_msgs_${sessionId}`, JSON.stringify(historyArr.slice(-40)));
+        }
+    } catch (e) {
+        historyArr = safeGetJSON(`kiza_offline_msgs_${sessionId}`, []);
+    }
 
     logBox.innerHTML = "";
     if (historyArr.length) {
@@ -556,8 +562,44 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
             const spanTag = document.createElement('span'); spanTag.textContent = cleanMsg;
             div.textContent = "> "; div.appendChild(bTag); div.appendChild(spanTag);
             logBox.appendChild(div); renderMathInElementSafe(spanTag);
+
             if (log.role !== "USER") {
                 appendMessageActionBar(div, cleanMsg, "");
+
+                // 1. Restore persisted AI Images & Multi-Scene Animated Videos from PostgreSQL session_media
+                const medM = rawMsg.match(/\[MEDIA_ID:([^\]]+)\]/i);
+                if (medM && mediaMap[medM[1].trim()]) {
+                    const medObj = mediaMap[medM[1].trim()];
+                    if (medObj.media_type === "image" && medObj.payload?.image_base64 && typeof generateAndRenderFreeImageCard === "function") {
+                        await generateAndRenderFreeImageCard(medObj.prompt || "Saved AI Picture", medObj.payload.image_base64, null, true);
+                    } else if (medObj.media_type === "video" && Array.isArray(medObj.payload?.frames) && typeof generateAndRenderFreeVideoCard === "function") {
+                        await generateAndRenderFreeVideoCard(medObj.prompt || "Saved AI Video", medObj.payload.frames, true);
+                    }
+                } else {
+                    const legacyImg = rawMsg.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
+                    const legacyVid = rawMsg.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
+                    if (legacyImg && typeof generateAndRenderFreeImageCard === "function") {
+                        await generateAndRenderFreeImageCard(legacyImg[1].trim(), null, null, true);
+                    } else if (legacyVid && typeof generateAndRenderFreeVideoCard === "function") {
+                        await generateAndRenderFreeVideoCard(legacyVid[1].trim(), null, true);
+                    }
+                }
+
+                // 2. Restore saved PDF / Word (.docx) / Excel (.xlsx) / PowerPoint (.pptx) / CSV cards
+                if (rawMsg.includes("[GENERATE_FILE:")) {
+                    const fm = rawMsg.match(/\[GENERATE_FILE:([^:]+):([^:\]]+)(?::([^\]]+))?\]/);
+                    if (fm && typeof renderInChatVisualFileCard === "function") {
+                        const fExt = fm[1].toLowerCase().trim();
+                        const fTopic = fm[2].trim();
+                        const fTheme = (fm[3] || "cyber_dark").toLowerCase().replace(/\s+/g, '_');
+                        if ((fExt === "pdf" || fExt === "pptx") && typeof preloadAllQueryImagesInContent === "function") {
+                            preloadAllQueryImagesInContent(rawMsg).catch(() => {});
+                        }
+                        renderInChatVisualFileCard(fExt, fTopic, rawMsg, null, fTheme, fTheme === "movie_theater" ? "movie_theater" : "infographic");
+                    }
+                }
+
+                // 3. Restore Mermaid diagrams, Chart.js graphs, Code sandboxes & Interactive Quizzes
                 if (/```mermaid/i.test(rawMsg)) await extractAndRenderMermaidBlocks(rawMsg);
                 if (rawMsg.includes("[CHART_DATA]")) extractAndRenderChartBlocks(rawMsg);
                 if (rawMsg.includes("```")) extractAndRenderCodeBlocks(rawMsg);
@@ -733,6 +775,7 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
+// === END OF PART 4A — PASTE PART 4B DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 6. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
@@ -1199,7 +1242,7 @@ function checkAndRenderLiveCallMinutes() {
 }
 
 // ==========================================================
-// 8. CHAT FEED, ZERO-TRUST CONFIRMATIONS & CONTINUITY STREAMER
+// 8. CHAT FEED, ZERO-TRUST CONFIRMATIONS & UNLIMITED MEDIA STREAMER
 // ==========================================================
 const SLASH_COMMANDS_CATALOG = [
     { cmd: "/help", desc: "Open Official Guide PDF & manifest", maxRank: 5 },
@@ -1461,6 +1504,7 @@ async function submitCommand(opts = {}) {
 
     let accumulatedText = "", isStreamError = false, renderedPlanner = false, playedAudioFromStream = false;
     let serverGeneratedImgB64 = null, serverGeneratedImgPrompt = "";
+    let serverGeneratedVidFrames = null, serverGeneratedVidPrompt = "";
 
     const continuityPayload = (typeof getActiveContinuityPayload === "function") ? getActiveContinuityPayload() : {};
     const reqPayload = {
@@ -1496,6 +1540,10 @@ async function submitCommand(opts = {}) {
                 serverGeneratedImgB64 = jsonData.generated_image_base64;
                 serverGeneratedImgPrompt = jsonData.generated_image_prompt || rawText;
             }
+            if (Array.isArray(jsonData.generated_video_frames) && jsonData.generated_video_frames.length) {
+                serverGeneratedVidFrames = jsonData.generated_video_frames;
+                serverGeneratedVidPrompt = jsonData.generated_video_prompt || rawText;
+            }
             if (jsonData.ip_banned) {
                 kizaSpan.textContent = accumulatedText;
                 setTimeout(() => forceLogout(), 2500);
@@ -1519,6 +1567,10 @@ async function submitCommand(opts = {}) {
                         else if (payload.type === "media_image" && payload.image_base64) {
                             serverGeneratedImgB64 = payload.image_base64;
                             serverGeneratedImgPrompt = payload.prompt || rawText;
+                        }
+                        else if (payload.type === "media_video" && Array.isArray(payload.frames)) {
+                            serverGeneratedVidFrames = payload.frames;
+                            serverGeneratedVidPrompt = payload.prompt || rawText;
                         }
                         else if (payload.type === "token") {
                             if (payload.is_error) isStreamError = true;
@@ -1545,6 +1597,10 @@ async function submitCommand(opts = {}) {
                     serverGeneratedImgB64 = syncData.generated_image_base64;
                     serverGeneratedImgPrompt = syncData.generated_image_prompt || rawText;
                 }
+                if (Array.isArray(syncData.generated_video_frames) && syncData.generated_video_frames.length) {
+                    serverGeneratedVidFrames = syncData.generated_video_frames;
+                    serverGeneratedVidPrompt = syncData.generated_video_prompt || rawText;
+                }
                 if (syncData.audio_base64) { playedAudioFromStream = true; playKizaAudio(syncData.audio_base64, extractFriendlyAssistantMessage(accumulatedText)); }
             }
         }
@@ -1565,13 +1621,11 @@ async function submitCommand(opts = {}) {
         const isContinuityEdit = /\[CONTINUITY_EDIT\]/i.test(accumulatedText);
         const refEditImg = isContinuityEdit ? (currentAttachedImg || (typeof kizaContinuityState !== "undefined" ? kizaContinuityState.imageBase64 : null) || null) : null;
 
-        if (serverGeneratedImgB64 && typeof generateAndRenderFreeImageCard === "function") {
-            generateAndRenderFreeImageCard(serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText), serverGeneratedImgB64, refEditImg);
-        } else if (imgGenMatch && typeof generateAndRenderFreeImageCard === "function") {
-            generateAndRenderFreeImageCard(imgGenMatch[1].trim(), null, refEditImg);
+        if ((serverGeneratedImgB64 || imgGenMatch) && typeof generateAndRenderFreeImageCard === "function") {
+            await generateAndRenderFreeImageCard(serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText), serverGeneratedImgB64, refEditImg, false);
         }
-        if (vidGenMatch && typeof generateAndRenderFreeVideoCard === "function") {
-            generateAndRenderFreeVideoCard(vidGenMatch[1].trim(), refEditImg);
+        if ((serverGeneratedVidFrames || vidGenMatch) && typeof generateAndRenderFreeVideoCard === "function") {
+            await generateAndRenderFreeVideoCard(serverGeneratedVidPrompt || (vidGenMatch ? vidGenMatch[1].trim() : rawText), serverGeneratedVidFrames, false);
         }
 
         if (accumulatedText.includes("[GENERATE_FILE:")) {
@@ -1581,7 +1635,7 @@ async function submitCommand(opts = {}) {
             const fileTheme = (fm && fm[3]) ? fm[3].toLowerCase().replace(/\s+/g, '_') : (clientFileIntent ? clientFileIntent.styleTheme : "cyber_dark");
             const layoutToUse = (fileTheme === "movie_theater" || clientFileIntent?.layoutFormat === "movie_theater") ? "movie_theater" : (clientFileIntent?.layoutFormat || "infographic");
             await prepareAndPreviewUniversalFile(fileExt, fileTopic, accumulatedText, currentAttachedImg, fileTheme, layoutToUse);
-        } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64) {
+        } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64 && !serverGeneratedVidFrames) {
             await prepareAndPreviewUniversalFile(clientFileIntent.ext, clientFileIntent.topic, accumulatedText, currentAttachedImg, clientFileIntent.styleTheme, clientFileIntent.layoutFormat);
         } else if (studioDraftCtx && lastCompiledFileCache && document.getElementById('filePreviewModal')?.style.display === 'flex' && !isStreamError) {
             lastCompiledFileCache.rawContent = accumulatedText;
