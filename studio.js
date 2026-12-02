@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v11.11 — ZERO-POPUP MEDIA STUDIO, CAPTCHA, SAVED FILE REPLAY & FORENSIC PDF
+// KIZA v12.0 — CLICK CAPTCHA, GMAIL OTP, HD MEDIA & MULTI-CHAT STUDIO
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -18,110 +18,291 @@ const webImageCache = {};
 let isSplitStudioActive = false;
 
 // ==========================================================
-// SELF-HOSTED CRYPTOGRAPHIC SVG CAPTCHA (AUTO-MOUNTED INTO #authModal)
+// 1. CLICK CAPTCHA (MANDATORY FOR GOOGLE SIGN-IN & GMAIL AUTH)
 // ==========================================================
-let kizaCaptchaToken = "";
+let kizaClickChallengeToken = "";
+let kizaVerifiedCaptchaToken = "";
+let kizaCaptchaMountTime = Date.now();
+let kizaOtpCooldownTimer = null;
 
-function updateKizaCaptchaUI(token, svgDataUrl) {
-    if (token) kizaCaptchaToken = token;
-    const imgEl = document.getElementById('kizaCaptchaImg');
-    const inpEl = document.getElementById('kizaCaptchaInput');
-    if (imgEl && svgDataUrl) imgEl.src = svgDataUrl;
-    if (inpEl) inpEl.value = "";
+function isValidGmailAddress(emailStr) {
+    return /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(String(emailStr || "").trim());
 }
 
-async function refreshKizaAuthCaptcha() {
-    const stEl = document.getElementById('kizaCaptchaStatus');
-    if (stEl) stEl.textContent = "Loading code...";
-    try {
-        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
-        const res = await window.__kizaRawFetchForCaptcha(`${base}/api/captcha`, { cache: "no-store" });
-        const data = await res.json();
-        if (data && data.success && data.captcha_token && data.captcha_image) {
-            updateKizaCaptchaUI(data.captcha_token, data.captcha_image);
-            if (stEl) stEl.textContent = "Single-use HMAC code";
-        } else if (stEl) {
-            stEl.textContent = "Tap 🔄 to retry";
-        }
-    } catch (e) {
-        if (stEl) stEl.textContent = "Server waking... tap 🔄";
+function setGoogleSignInUnlocked(unlocked) {
+    const lockOverlay = document.getElementById('googleCaptchaLockOverlay');
+    if (lockOverlay) {
+        lockOverlay.style.display = unlocked ? "none" : "flex";
     }
 }
 
-(function initSelfHostedAuthCaptcha() {
+function pulseClickCaptchaPrompt() {
+    const card = document.getElementById('kizaClickCaptchaCard');
+    const errEl = document.getElementById('authError');
+    if (errEl) {
+        errEl.style.color = "var(--warning)";
+        errEl.innerText = "🛡️ Please click the verification checkbox above first.";
+    }
+    if (card) {
+        card.style.borderColor = "#f59e0b";
+        card.style.transform = "scale(1.015)";
+        setTimeout(() => {
+            card.style.borderColor = kizaVerifiedCaptchaToken ? "#10b981" : "rgba(56,189,248,0.45)";
+            card.style.transform = "scale(1)";
+        }, 320);
+    }
+}
+
+async function resetKizaClickCaptcha(autoLoad = true) {
+    kizaClickChallengeToken = "";
+    kizaVerifiedCaptchaToken = "";
+    kizaCaptchaMountTime = Date.now();
+    setGoogleSignInUnlocked(false);
+
+    const box = document.getElementById('kizaClickCheckBox');
+    const titleEl = document.getElementById('kizaClickCaptchaTitle');
+    const subEl = document.getElementById('kizaClickCaptchaSub');
+    const card = document.getElementById('kizaClickCaptchaCard');
+
+    if (box) {
+        box.innerHTML = "";
+        box.style.borderColor = "#38bdf8";
+        box.style.background = "rgba(15,23,42,0.7)";
+    }
+    if (titleEl) titleEl.innerText = "I am human — Click to verify";
+    if (subEl) subEl.innerText = autoLoad ? "Preparing security challenge..." : "Click box to verify";
+    if (card) card.style.borderColor = "rgba(56,189,248,0.45)";
+
+    if (autoLoad) {
+        await fetchNewClickCaptchaChallenge();
+    }
+}
+
+async function fetchNewClickCaptchaChallenge() {
+    const subEl = document.getElementById('kizaClickCaptchaSub');
+    try {
+        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
+        const res = await window.__kizaRawFetch(`${base}/api/captcha`, { cache: "no-store" });
+        const data = await res.json();
+        if (data && data.success && data.challenge_token) {
+            kizaClickChallengeToken = data.challenge_token;
+            kizaCaptchaMountTime = Date.now();
+            if (subEl) subEl.innerText = data.prompt || "Required for Google & Gmail sign-in";
+        } else if (subEl) {
+            subEl.innerText = "Tap 🔄 to refresh verification";
+        }
+    } catch (e) {
+        if (subEl) subEl.innerText = "Server waking — tap 🔄 to retry";
+    }
+}
+
+async function handleClickCaptchaBoxPress(ev) {
+    if (kizaVerifiedCaptchaToken) return;
+    const box = document.getElementById('kizaClickCheckBox');
+    const titleEl = document.getElementById('kizaClickCaptchaTitle');
+    const subEl = document.getElementById('kizaClickCaptchaSub');
+    const card = document.getElementById('kizaClickCaptchaCard');
+
+    if (!kizaClickChallengeToken) {
+        if (subEl) subEl.innerText = "Fetching challenge...";
+        await fetchNewClickCaptchaChallenge();
+        if (!kizaClickChallengeToken) return;
+    }
+
+    if (box) {
+        box.innerHTML = `<span style="display:inline-block; width:14px; height:14px; border:2px solid #38bdf8; border-top-color:transparent; border-radius:50%; animation:spinRing 0.7s linear infinite;"></span>`;
+    }
+    if (titleEl) titleEl.innerText = "Verifying human click...";
+
+    try {
+        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
+        const elapsedMs = Math.max(120, Date.now() - kizaCaptchaMountTime);
+        const res = await window.__kizaRawFetch(`${base}/api/captcha/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                challenge_token: kizaClickChallengeToken,
+                pointer_type: ev?.pointerType || "mouse",
+                is_trusted: ev ? Boolean(ev.isTrusted) : true,
+                elapsed_ms: elapsedMs,
+                click_x: Math.round(ev?.clientX || 120),
+                click_y: Math.round(ev?.clientY || 120)
+            })
+        });
+        const data = await res.json();
+        if (data && data.success && data.verified_token) {
+            kizaVerifiedCaptchaToken = data.verified_token;
+            if (box) {
+                box.innerHTML = "✓";
+                box.style.background = "#10b981";
+                box.style.borderColor = "#10b981";
+                box.style.color = "#ffffff";
+            }
+            if (titleEl) titleEl.innerText = "Verified Human";
+            if (subEl) subEl.innerText = "Google Sign-In & Gmail login unlocked";
+            if (card) card.style.borderColor = "#10b981";
+            setGoogleSignInUnlocked(true);
+            const errEl = document.getElementById('authError');
+            if (errEl && errEl.innerText.includes("CAPTCHA")) errEl.innerText = "";
+        } else {
+            await resetKizaClickCaptcha(true);
+            if (subEl) subEl.innerText = data?.message || "Verification failed — please click again";
+        }
+    } catch (e) {
+        await resetKizaClickCaptcha(true);
+        if (subEl) subEl.innerText = "Network error — click again";
+    }
+}
+
+async function sendGmailOtpCode() {
+    const emailInp = document.getElementById('authUser');
+    const errEl = document.getElementById('authError');
+    const btn = document.getElementById('sendOtpBtn');
+    const email = (emailInp ? emailInp.value : "").trim().toLowerCase();
+
+    if (!isValidGmailAddress(email)) {
+        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Please enter a valid @gmail.com address first."; }
+        emailInp?.focus();
+        return;
+    }
+    if (!kizaVerifiedCaptchaToken) {
+        pulseClickCaptchaPrompt();
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.innerText = "Sending..."; }
+    if (errEl) { errEl.style.color = "var(--accent-primary)"; errEl.innerText = `Sending 6-digit code to ${email}...`; }
+
+    try {
+        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
+        const res = await window.__kizaRawFetch(`${base}/api/auth/send_otp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, captcha_token: kizaVerifiedCaptchaToken })
+        });
+        const data = await res.json();
+        // Rotate Click CAPTCHA so the user completes a fresh verification for final account creation
+        await resetKizaClickCaptcha(true);
+
+        if (data && data.success) {
+            if (errEl) { errEl.style.color = "var(--success)"; errEl.innerText = `✓ Code sent to ${email}! Check Inbox or Spam.`; }
+            document.getElementById('authOtpInput')?.focus();
+            let sec = 45;
+            clearInterval(kizaOtpCooldownTimer);
+            kizaOtpCooldownTimer = setInterval(() => {
+                sec--;
+                if (!btn) { clearInterval(kizaOtpCooldownTimer); return; }
+                if (sec <= 0) {
+                    clearInterval(kizaOtpCooldownTimer);
+                    btn.disabled = false;
+                    btn.innerText = "📧 Resend Code";
+                } else {
+                    btn.innerText = `Wait ${sec}s`;
+                }
+            }, 1000);
+        } else {
+            if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
+            if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = data?.message || "Could not send code."; }
+        }
+    } catch (e) {
+        if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
+        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "Server error sending code. Try again."; }
+    }
+}
+
+(function initClickCaptchaAndGmailGuard() {
     const rawFetch = window.fetch.bind(window);
-    window.__kizaRawFetchForCaptcha = rawFetch;
+    window.__kizaRawFetch = rawFetch;
 
     window.fetch = async function(input, init) {
         const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
-        if (urlStr.includes("/api/auth") && init && String(init.method || "GET").toUpperCase() === "POST" && typeof init.body === "string") {
+        const isAuthCall = urlStr.includes("/api/auth") && !urlStr.includes("/api/auth/send_otp");
+        const isGoogleCall = urlStr.includes("/api/google_auth");
+
+        if ((isAuthCall || isGoogleCall) && init && String(init.method || "GET").toUpperCase() === "POST" && typeof init.body === "string") {
             try {
                 const payload = JSON.parse(init.body);
-                const inpEl = document.getElementById('kizaCaptchaInput');
-                const ans = (inpEl ? inpEl.value : "").trim().toUpperCase();
-                if (!kizaCaptchaToken) await refreshKizaAuthCaptcha();
-                if (!ans || ans.length < 4) {
-                    const errEl = document.getElementById('authError');
-                    if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "🛡️ Please enter the 5-character CAPTCHA code."; }
-                    if (inpEl) inpEl.focus();
+                const errEl = document.getElementById('authError');
+
+                if (!kizaVerifiedCaptchaToken) {
+                    pulseClickCaptchaPrompt();
                     return new Response(
-                        JSON.stringify({ success: false, captcha_failed: true, message: "🛡️ Please enter the 5-character CAPTCHA code." }),
+                        JSON.stringify({ success: false, message: "🛡️ Please click the human verification box first." }),
                         { status: 200, headers: { "Content-Type": "application/json" } }
                     );
                 }
-                payload.captcha_token = kizaCaptchaToken;
-                payload.captcha_answer = ans;
+
+                if (isAuthCall) {
+                    const gmailVal = String(payload.username || document.getElementById('authUser')?.value || "").trim().toLowerCase();
+                    if (!isValidGmailAddress(gmailVal)) {
+                        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Only @gmail.com addresses are allowed."; }
+                        return new Response(
+                            JSON.stringify({ success: false, message: "📧 Only @gmail.com addresses are allowed." }),
+                            { status: 200, headers: { "Content-Type": "application/json" } }
+                        );
+                    }
+                    payload.username = gmailVal;
+                    if (payload.action === "signup") {
+                        payload.full_name = (document.getElementById('authFullName')?.value || "").trim();
+                        payload.otp_code = (document.getElementById('authOtpInput')?.value || "").trim();
+                        if (!/^\d{6}$/.test(payload.otp_code)) {
+                            if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Enter the 6-digit verification code sent to your Gmail."; }
+                            return new Response(
+                                JSON.stringify({ success: false, message: "📧 Enter the 6-digit verification code sent to your Gmail." }),
+                                { status: 200, headers: { "Content-Type": "application/json" } }
+                            );
+                        }
+                    }
+                }
+
+                payload.captcha_token = kizaVerifiedCaptchaToken;
                 init = { ...init, body: JSON.stringify(payload) };
 
+                // Consume token immediately so every login/Google login requires a fresh Click CAPTCHA
+                kizaVerifiedCaptchaToken = "";
                 const resp = await rawFetch(input, init);
-                try {
-                    const data = await resp.clone().json();
-                    if (data && data.captcha_token && data.captcha_image) updateKizaCaptchaUI(data.captcha_token, data.captcha_image);
-                    else if (!data || !data.success) refreshKizaAuthCaptcha();
-                } catch (e) {}
+                resetKizaClickCaptcha(true);
                 return resp;
             } catch (e) {}
         }
         return rawFetch(input, init);
     };
 
-    function mountCaptchaWidget() {
+    function mountClickCaptchaWidget() {
+        const slot = document.getElementById('kizaClickCaptchaSlot');
         const authModal = document.getElementById('authModal');
-        const errAnchor = document.getElementById('authError') || document.getElementById('authSubmitBtn');
-        if (!authModal || !errAnchor || document.getElementById('kizaCaptchaBox')) return;
+        if (!slot || document.getElementById('kizaClickCaptchaCard')) return;
 
-        const box = document.createElement('div');
-        box.id = "kizaCaptchaBox";
-        box.style.cssText = "display:flex; flex-direction:column; gap:6px; padding:8px 10px; border-radius:11px; background:var(--bg-surface, rgba(15,23,42,0.08)); border:1px solid var(--card-border, rgba(148,163,184,0.3));";
-        box.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:10.5px; font-weight:700; color:var(--text-muted);">
-                <span>🛡️ Human Verification (CAPTCHA)</span>
-                <span id="kizaCaptchaStatus" style="font-size:10px; color:var(--accent-primary);">Loading...</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:7px;">
-                <img id="kizaCaptchaImg" alt="CAPTCHA" style="height:46px; width:168px; border-radius:8px; background:#071324; border:1px solid rgba(56,189,248,0.35); flex-shrink:0; object-fit:contain;">
-                <button type="button" class="chip-btn" style="width:auto; padding:6px 10px; font-size:13px; flex-shrink:0;" title="New CAPTCHA Code" onclick="refreshKizaAuthCaptcha()">🔄</button>
-                <input type="text" id="kizaCaptchaInput" placeholder="Code" maxlength="6" autocomplete="off" style="flex:1; min-width:74px; text-align:center; font-family:'JetBrains Mono', monospace; font-weight:800; letter-spacing:2.5px; text-transform:uppercase; padding:8px 6px;">
+        slot.innerHTML = `
+            <div id="kizaClickCaptchaCard" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:12px; background:var(--bg-surface, rgba(15,23,42,0.55)); border:1.5px solid rgba(56,189,248,0.45); transition:all 0.2s ease;">
+                <div style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1;" onclick="handleClickCaptchaBoxPress(event)">
+                    <div id="kizaClickCheckBox" style="width:24px; height:24px; border-radius:6px; border:2px solid #38bdf8; background:rgba(15,23,42,0.7); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:15px; flex-shrink:0; transition:all 0.2s ease;"></div>
+                    <div style="display:flex; flex-direction:column;">
+                        <span id="kizaClickCaptchaTitle" style="font-size:12.5px; font-weight:700; color:var(--text-main);">I am human — Click to verify</span>
+                        <span id="kizaClickCaptchaSub" style="font-size:10.5px; color:var(--text-muted);">Required for Google &amp; Gmail sign-in</span>
+                    </div>
+                </div>
+                <button type="button" class="chip-btn" style="width:auto; padding:5px 9px; font-size:12px; flex-shrink:0;" title="New Verification Challenge" onclick="resetKizaClickCaptcha(true)">🔄</button>
             </div>
         `;
-        errAnchor.parentNode.insertBefore(box, errAnchor);
 
-        document.getElementById('kizaCaptchaInput')?.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter' && typeof performAuth === 'function') performAuth();
-        });
-        const obs = new MutationObserver(() => {
-            if (authModal.style.display !== 'none' && !kizaCaptchaToken) refreshKizaAuthCaptcha();
-        });
-        obs.observe(authModal, { attributes: true, attributeFilter: ['style', 'class'] });
-        refreshKizaAuthCaptcha();
+        if (authModal) {
+            const obs = new MutationObserver(() => {
+                if (authModal.style.display !== 'none' && !kizaClickChallengeToken && !kizaVerifiedCaptchaToken) {
+                    resetKizaClickCaptcha(true);
+                }
+            });
+            obs.observe(authModal, { attributes: true, attributeFilter: ['style', 'class'] });
+        }
+        resetKizaClickCaptcha(true);
     }
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountCaptchaWidget);
-    else mountCaptchaWidget();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountClickCaptchaWidget);
+    else mountClickCaptchaWidget();
 })();
 
 // ==========================================================
-// UNIFIED CONTINUITY & FORMAT-CLONING STATE
+// 2. UNIFIED CONTINUITY & FORMAT-CLONING STATE
 // ==========================================================
 let kizaContinuityState = {
     type: null,
@@ -213,7 +394,7 @@ const FILE_TYPE_FORMATS = {
 };
 
 // ==========================================================
-// UNLIMITED ZERO-POPUP AI IMAGE & MULTI-SCENE .WEBM VIDEO ENGINE
+// 3. CLEAN HD IMAGE & MULTI-SCENE VIDEO STUDIO (MULTI-CHAT SAFE)
 // ==========================================================
 function downloadMediaUrlHelper(mediaUrl, filename) {
     if (!mediaUrl) return;
@@ -222,10 +403,21 @@ function downloadMediaUrlHelper(mediaUrl, filename) {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
-async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null, isFromHistory = false) {
+function resolveTargetFeedContainer(targetSessionId = null) {
+    const activeLog = document.getElementById('actionLog');
+    if (!targetSessionId || (typeof currentSessionId !== "undefined" && targetSessionId === currentSessionId)) {
+        return { container: activeLog, isBackground: false };
+    }
+    if (typeof getOrCreateSessionDomBucket === "function") {
+        return { container: getOrCreateSessionDomBucket(targetSessionId), isBackground: true };
+    }
+    return { container: activeLog, isBackground: false };
+}
+
+async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null, isFromHistory = false, targetSessionId = null) {
     const cleanPrompt = String(promptStr || "").trim();
     if (!cleanPrompt && !serverImageBase64) return;
-    const logBox = document.getElementById('actionLog');
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
     if (!logBox) return;
 
     const cardId = "kiza_img_" + Date.now() + "_" + Math.floor(Math.random() * 999);
@@ -234,7 +426,7 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ ${isFromHistory ? 'SAVED AI IMAGE' : 'UNLIMITED AI IMAGE STUDIO'}</span>
+                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ Image</span>
                 <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
@@ -244,13 +436,13 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
         </div>
     `;
     logBox.appendChild(card);
-    logBox.scrollTop = logBox.scrollHeight;
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 
-    const bodyEl = document.getElementById(`${cardId}_body`);
-    const actEl = document.getElementById(`${cardId}_actions`);
+    const bodyEl = card.querySelector(`#${cardId}_body`);
+    const actEl = card.querySelector(`#${cardId}_actions`);
 
     if (!serverImageBase64) {
-        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Free GPU workers were busy for this request. Tap <b>🔄 Retry</b> (zero popups, no balance caps).</div>`;
+        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Image workers are busy right now. Tap <b>🔄 Retry</b>.</div>`;
         actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a picture of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
@@ -259,27 +451,27 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
     const img = document.createElement('img');
     img.src = serverImageBase64;
     img.alt = cleanPrompt;
-    img.style.cssText = "max-width:100%; max-height:460px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
+    img.style.cssText = "max-width:100%; max-height:480px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
     bodyEl.appendChild(img);
 
     const saveSnap = () => {
         kizaContinuityState = { ...kizaContinuityState, type: "image", title: cleanPrompt.slice(0, 48), imageBase64: serverImageBase64, lastPrompt: cleanPrompt };
     };
-    saveSnap();
+    if (!isBackground) saveSnap();
 
-    const safeName = `KIZA_Art_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Image'}.png`;
+    const safeName = `KIZA_Image_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Art'}.png`;
     actEl.innerHTML = `
         <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit</button>
         <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
         <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
         <button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save PNG</button>
     `;
-    document.getElementById(`${cardId}_edit`).onclick = () => { saveSnap(); prefillInput("Edit this image: "); };
-    document.getElementById(`${cardId}_clone`).onclick = () => { saveSnap(); prefillInput("Copy this image's exact style and format for "); };
-    document.getElementById(`${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${cleanPrompt}`; submitCommand(); };
-    document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(serverImageBase64, safeName);
-    if (!isFromHistory && typeof playTacticalSFX === "function") playTacticalSFX("complete");
-    logBox.scrollTop = logBox.scrollHeight;
+    card.querySelector(`#${cardId}_edit`).onclick = () => { saveSnap(); prefillInput("Edit this image: "); };
+    card.querySelector(`#${cardId}_clone`).onclick = () => { saveSnap(); prefillInput("Copy this image's exact style and format for "); };
+    card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${cleanPrompt}`; submitCommand(); };
+    card.querySelector(`#${cardId}_dl`).onclick = () => downloadMediaUrlHelper(serverImageBase64, safeName);
+    if (!isFromHistory && !isBackground && typeof playTacticalSFX === "function") playTacticalSFX("complete");
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
 async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
@@ -288,20 +480,23 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
     }))).then(arr => arr.filter(Boolean));
     if (!imgs.length) return null;
 
-    const W = 768, H = 432, fps = 24, secPerShot = 2.2, fadeSec = 0.45;
+    const W = 1024, H = 576, fps = 24, secPerShot = 2.4, fadeSec = 0.5;
     const totalFrames = Math.round(imgs.length * secPerShot * fps);
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     const drawShot = (img, progress, alpha = 1, panDir = 1) => {
         ctx.save();
         ctx.globalAlpha = alpha;
-        const zoom = 1.0 + progress * 0.12;
+        const zoom = 1.02 + progress * 0.14;
         const baseScale = Math.max(W / (img.naturalWidth || W), H / (img.naturalHeight || H)) * zoom;
         const dw = (img.naturalWidth || W) * baseScale, dh = (img.naturalHeight || H) * baseScale;
-        const shiftX = (progress - 0.5) * 28 * panDir;
-        ctx.drawImage(img, (W - dw) / 2 + shiftX, (H - dh) / 2, dw, dh);
+        const shiftX = (progress - 0.5) * 34 * panDir;
+        const shiftY = (progress - 0.5) * 14 * (-panDir);
+        ctx.drawImage(img, (W - dw) / 2 + shiftX, (H - dh) / 2 + shiftY, dw, dh);
         ctx.restore();
     };
 
@@ -312,7 +507,7 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
 
     try {
         const stream = canvas.captureStream(fps);
-        const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2400000 });
+        const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
         const chunks = [];
         recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
         const donePromise = new Promise(res => {
@@ -340,9 +535,9 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
     }
 }
 
-async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isFromHistory = false) {
+async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isFromHistory = false, targetSessionId = null) {
     const cleanPrompt = String(promptStr || "").trim();
-    const logBox = document.getElementById('actionLog');
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
     if (!logBox) return;
 
     const cardId = "kiza_vid_" + Date.now() + "_" + Math.floor(Math.random() * 999);
@@ -351,23 +546,23 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:#fff; background:linear-gradient(135deg,#4f46e5,#0284c7); padding:3px 9px; border-radius:6px;">🎬 ${isFromHistory ? 'SAVED AI VIDEO' : 'UNLIMITED CINEMATIC VIDEO STUDIO'}</span>
+                <span style="font-size:10px; font-weight:800; color:#fff; background:linear-gradient(135deg,#4f46e5,#0284c7); padding:3px 9px; border-radius:6px;">🎬 Video</span>
                 <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
         </div>
         <div id="${cardId}_body" style="min-height:190px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; align-items:center; justify-content:center; padding:14px; text-align:center; font-size:12px; color:var(--text-muted);">
-            🎥 Encoding multi-scene animated video clip (zero popups)...
+            🎥 Rendering HD video clip...
         </div>
     `;
     logBox.appendChild(card);
-    logBox.scrollTop = logBox.scrollHeight;
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 
-    const bodyEl = document.getElementById(`${cardId}_body`);
-    const actEl = document.getElementById(`${cardId}_actions`);
+    const bodyEl = card.querySelector(`#${cardId}_body`);
+    const actEl = card.querySelector(`#${cardId}_actions`);
 
     if (!Array.isArray(framesArray) || !framesArray.length) {
-        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Free GPU workers were busy while rendering scenes. Tap <b>🔄 Retry</b> (zero popups, unlimited uses).</div>`;
+        bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Video workers are busy right now. Tap <b>🔄 Retry</b>.</div>`;
         actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a video of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
@@ -375,15 +570,15 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
     const blobUrl = await synthesizeCinematicWebmFromFrames(framesArray);
     const firstFrame = framesArray[0];
     const saveVidSnap = () => {
-        kizaContinuityState = { ...kizaContinuityState, type: "video", title: cleanPrompt.slice(0, 48), imageBase64: firstFrame, videoMeta: { duration: Math.round(framesArray.length * 2.2), width: 768, height: 432 }, lastPrompt: cleanPrompt };
+        kizaContinuityState = { ...kizaContinuityState, type: "video", title: cleanPrompt.slice(0, 48), imageBase64: firstFrame, videoMeta: { duration: Math.round(framesArray.length * 2.4), width: 1024, height: 576 }, lastPrompt: cleanPrompt };
     };
-    saveVidSnap();
+    if (!isBackground) saveVidSnap();
 
     if (blobUrl) {
         bodyEl.innerHTML = "";
         const vid = document.createElement('video');
         vid.src = blobUrl; vid.controls = true; vid.loop = true; vid.autoplay = !isFromHistory; vid.muted = true; vid.playsInline = true;
-        vid.style.cssText = "width:100%; max-height:420px; border-radius:10px; background:#000; display:block;";
+        vid.style.cssText = "width:100%; max-height:440px; border-radius:10px; background:#000; display:block;";
         bodyEl.appendChild(vid);
 
         const safeName = `KIZA_Video_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 22) || 'Clip'}.webm`;
@@ -393,20 +588,20 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
             <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_regen">🔄 Regen</button>
             <button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" id="${cardId}_dl">⬇️ Save Video</button>
         `;
-        document.getElementById(`${cardId}_edit`).onclick = () => { saveVidSnap(); prefillInput("Edit this video: "); };
-        document.getElementById(`${cardId}_clone`).onclick = () => { saveVidSnap(); prefillInput("Copy this video's style to generate a video of "); };
-        document.getElementById(`${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a video of ${cleanPrompt}`; submitCommand(); };
-        document.getElementById(`${cardId}_dl`).onclick = () => downloadMediaUrlHelper(blobUrl, safeName);
+        card.querySelector(`#${cardId}_edit`).onclick = () => { saveVidSnap(); prefillInput("Edit this video: "); };
+        card.querySelector(`#${cardId}_clone`).onclick = () => { saveVidSnap(); prefillInput("Copy this video's style to generate a video of "); };
+        card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a video of ${cleanPrompt}`; submitCommand(); };
+        card.querySelector(`#${cardId}_dl`).onclick = () => downloadMediaUrlHelper(blobUrl, safeName);
     } else {
-        bodyEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; width:100%;"><img src="${firstFrame}" style="max-width:100%; max-height:380px; border-radius:10px; margin:0 auto;"><div style="font-size:11px; color:var(--text-muted);">Storyboard rendered (${framesArray.length} scenes)</div></div>`;
+        bodyEl.innerHTML = `<img src="${firstFrame}" style="max-width:100%; max-height:380px; border-radius:10px; margin:0 auto;">`;
         actEl.innerHTML = `<button type="button" class="send-btn" style="padding:5px 12px; font-size:11px;" onclick="downloadMediaUrlHelper(${JSON.stringify(firstFrame)}, 'KIZA_Scene.png')">⬇️ Save Frame</button>`;
     }
-    if (!isFromHistory && typeof playTacticalSFX === "function") playTacticalSFX("complete");
-    logBox.scrollTop = logBox.scrollHeight;
+    if (!isFromHistory && !isBackground && typeof playTacticalSFX === "function") playTacticalSFX("complete");
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
 // ==========================================================
-// CLEAN PDF / DOCUMENT TEXT, SCIENTIFIC LATEX & CURRENCY SANITIZER
+// 4. CLEAN PDF / DOCUMENT TEXT & CURRENCY SANITIZER
 // ==========================================================
 function sanitizePdfText(rawStr) {
     let s = String(rawStr == null ? "" : rawStr);
@@ -420,7 +615,7 @@ function sanitizePdfText(rawStr) {
 }
 
 // ==========================================================
-// SPLIT-SCREEN STUDIO CONTROLLER
+// 5. SPLIT-SCREEN STUDIO CONTROLLER
 // ==========================================================
 function toggleSplitStudioMode(forceState = null) {
     isSplitStudioActive = (forceState !== null) ? Boolean(forceState) : !isSplitStudioActive;
@@ -514,7 +709,7 @@ function detectClientSideFileIntent(rawCmd) {
 }
 
 // ==========================================================
-// MULTI-FILE ATTACHMENT READERS (VIDEO, .PDF, .DOCX, .XLSX, OCR)
+// 6. MULTI-FILE ATTACHMENT READERS
 // ==========================================================
 function analyzeImageVisualTelemetry(imgEl, filename) {
     try {
@@ -736,7 +931,7 @@ function convertHandwrittenPhotoToCleanPDF() {
 }
 
 // ==========================================================
-// WIKIMEDIA + THEME-MATCHED CONCEPT FIGURES
+// 7. WIKIMEDIA + THEME-MATCHED CONCEPT FIGURES
 // ==========================================================
 function generateCustomHighResArtworkDataUrl(queryStr, themeKey = "cyber_dark", idxHint = 0) {
     const cleanLabel = sanitizePdfText(queryStr || "Visual Diagram").replace(/[^a-zA-Z0-9\s,&:.-]/g, '').trim();
@@ -787,7 +982,7 @@ function getVisualAssetSync(q, themeKey, idx) {
 }
 
 // ==========================================================
-// 1. PDF, 2. WORD (.DOCX), 3. EXCEL (.XLSX), 4. POWERPOINT (.PPTX)
+// 8. PDF, WORD (.DOCX), EXCEL (.XLSX) & POWERPOINT (.PPTX) STUDIO
 // ==========================================================
 function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
     const titleOverride = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
@@ -1066,9 +1261,9 @@ function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null
 }
 
 // ==========================================================
-// STUDIO MODAL CONTROLLER & PER-CARD SAVED FILE REPLAY
+// 9. STUDIO MODAL CONTROLLER & PER-CARD SAVED FILE REPLAY
 // ==========================================================
-async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
+async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
     if (cleanExt === "doc") cleanExt = "docx";
     if (cleanExt === "xls") cleanExt = "xlsx";
@@ -1077,16 +1272,18 @@ async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedIm
     const finalLayout = (finalTheme === "movie_theater" || layoutFormat === "movie_theater") ? "movie_theater" : (layoutFormat || parsed.layoutFormat || "infographic");
     if (cleanExt === "pdf" || cleanExt === "pptx") await preloadAllQueryImagesInContent(rawContent);
 
-    lastCompiledFileCache = { ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme: finalTheme, layoutFormat: finalLayout, isPreRenderedAuditHtml: false };
-    kizaContinuityState = { ...kizaContinuityState, type: cleanExt, docExt: cleanExt, title: parsed.cleanTopic, docTheme: finalTheme, docLayout: finalLayout, docRawContent: rawContent, docBlueprint: extractDocumentFormatBlueprint(rawContent, cleanExt, parsed.cleanTopic) };
+    const isCurrentChat = !targetSessionId || (typeof currentSessionId !== "undefined" && targetSessionId === currentSessionId);
+    renderInChatVisualFileCard(cleanExt, parsed.cleanTopic, rawContent, embeddedImgBase64, finalTheme, finalLayout, targetSessionId);
 
-    const td = document.getElementById('previewThemeSelect'); if (td && Array.from(td.options).some(o => o.value === finalTheme)) td.value = finalTheme;
-    syncFormatDropdownForFileType(cleanExt, finalLayout);
-    const ed = document.getElementById('previewExportTypeSelect'); if (ed && Array.from(ed.options).some(o => o.value === cleanExt)) ed.value = cleanExt;
-
-    if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
-    renderInChatVisualFileCard(cleanExt, parsed.cleanTopic, rawContent, embeddedImgBase64, finalTheme, finalLayout);
-    openFilePreviewModal();
+    if (isCurrentChat) {
+        lastCompiledFileCache = { ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme: finalTheme, layoutFormat: finalLayout, isPreRenderedAuditHtml: false };
+        kizaContinuityState = { ...kizaContinuityState, type: cleanExt, docExt: cleanExt, title: parsed.cleanTopic, docTheme: finalTheme, docLayout: finalLayout, docRawContent: rawContent, docBlueprint: extractDocumentFormatBlueprint(rawContent, cleanExt, parsed.cleanTopic) };
+        const td = document.getElementById('previewThemeSelect'); if (td && Array.from(td.options).some(o => o.value === finalTheme)) td.value = finalTheme;
+        syncFormatDropdownForFileType(cleanExt, finalLayout);
+        const ed = document.getElementById('previewExportTypeSelect'); if (ed && Array.from(ed.options).some(o => o.value === cleanExt)) ed.value = cleanExt;
+        if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
+        openFilePreviewModal();
+    }
 }
 
 function openSavedChatFileCard(idx, autoDownload = false, openSplit = false) {
@@ -1183,7 +1380,7 @@ async function confirmAndDownloadPreviewedFile() {
     triggerTextDownload(`KIZA_${safeTopic}.${cleanExt}`, sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()));
 }
 
-function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
+function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
     if (cleanExt === "doc") cleanExt = "docx";
     if (cleanExt === "xls") cleanExt = "xlsx";
@@ -1191,22 +1388,27 @@ function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = 
     const fIdx = savedChatFileCacheStore.length;
     savedChatFileCacheStore.push({ ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme, layoutFormat });
 
-    const logBox = document.getElementById('actionLog'), card = document.createElement('div');
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
+    const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
-    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border); padding-bottom:8px; margin-bottom:8px; flex-wrap:wrap; gap:6px;"><div><span style="font-size:10.5px; font-weight:700; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🎨 ${cleanExt.toUpperCase()} Ready</span><div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false)">👁️ View & Edit</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false); closeFilePreviewModal(); prefillInput('Copy this file format and make a new one on ')">📋 Copy Format</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="openSavedChatFileCard(${fIdx}, false, true)">◧ Split View</button><button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, true, false)">⬇️ Download .${cleanExt.toUpperCase()}</button></div></div><div style="font-size:11.5px; color:var(--text-muted);">Edit in place, copy this exact format, or open Split View!</div>`;
-    logBox.appendChild(card); logBox.scrollTop = logBox.scrollHeight;
+    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border); padding-bottom:8px; margin-bottom:8px; flex-wrap:wrap; gap:6px;"><div><span style="font-size:10.5px; font-weight:700; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🎨 ${cleanExt.toUpperCase()} Ready</span><div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false)">👁️ View &amp; Edit</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false); closeFilePreviewModal(); prefillInput('Copy this file format and make a new one on ')">📋 Copy Format</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="openSavedChatFileCard(${fIdx}, false, true)">◧ Split View</button><button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, true, false)">⬇️ Download .${cleanExt.toUpperCase()}</button></div></div><div style="font-size:11.5px; color:var(--text-muted);">Edit in place, copy this exact format, or open Split View!</div>`;
+    logBox.appendChild(card);
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
 // ==========================================================
-// CODE SANDBOX, KATEX, MERMAID, CHARTS, QUIZ & EXPORTS
+// 10. CODE SANDBOX, KATEX, MERMAID, CHARTS, QUIZ & FORENSIC PDF
 // ==========================================================
 function renderMathInElementSafe(el) {
     if (!el || typeof renderMathInElement !== "function") return;
     try { renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], ignoredTags: ["script","noscript","style","textarea","pre","code","b"], throwOnError: false }); } catch (e) {}
 }
 
-async function extractAndRenderMermaidBlocks(rawText) {
-    const rx = /```mermaid\s*\n([\s\S]*?)(?:```|$)/gi, logBox = document.getElementById('actionLog');
+async function extractAndRenderMermaidBlocks(rawText, targetSessionId = null) {
+    const rx = /```mermaid\s*\n([\s\S]*?)(?:```|$)/gi;
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
     let m; while ((m = rx.exec(rawText)) !== null) {
         const g = m[1].trim(); if (!g) continue;
         const id = "m_svg_" + Date.now() + "_" + Math.floor(Math.random() * 9999), card = document.createElement('div');
@@ -1214,15 +1416,18 @@ async function extractAndRenderMermaidBlocks(rawText) {
         card.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="font-size:12px; font-weight:700; color:var(--accent-primary);">🔀 Diagram</span></div><div class="mermaid-svg-container" id="${id}_w">Rendering...</div>`;
         logBox.appendChild(card);
         if (typeof mermaid !== "undefined") {
-            try { const { svg } = await mermaid.render(id, g); document.getElementById(`${id}_w`).innerHTML = svg; }
-            catch (e) { document.getElementById(`${id}_w`).innerHTML = `<pre style="font-size:11px;">${escapeHtml(g)}</pre>`; }
+            try { const { svg } = await mermaid.render(id, g); const w = card.querySelector(`#${id}_w`); if (w) w.innerHTML = svg; }
+            catch (e) { const w = card.querySelector(`#${id}_w`); if (w) w.innerHTML = `<pre style="font-size:11px;">${escapeHtml(g)}</pre>`; }
         }
     }
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
-function extractAndRenderChartBlocks(rawText) {
+function extractAndRenderChartBlocks(rawText, targetSessionId = null) {
     if (typeof Chart === "undefined") return;
-    const rx = /\[CHART_DATA\]([\s\S]*?)\[\/CHART_DATA\]/gi, logBox = document.getElementById('actionLog');
+    const rx = /\[CHART_DATA\]([\s\S]*?)\[\/CHART_DATA\]/gi;
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
     let m; while ((m = rx.exec(rawText)) !== null) {
         try {
             const cfg = JSON.parse(m[1].trim()); if (!Array.isArray(cfg?.labels) || !Array.isArray(cfg?.values)) continue;
@@ -1231,9 +1436,13 @@ function extractAndRenderChartBlocks(rawText) {
             card.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:10px; flex-wrap:wrap;"><span style="font-size:12.5px; font-weight:800; color:var(--accent-primary);">📊 ${escapeHtml(cfg.title || 'Chart')}</span><div style="display:flex; gap:5px;"><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','bar')">📊 Bar</button><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','line')">📈 Line</button><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','pie')">🥧 Pie</button></div></div><div style="height:240px;"><canvas id="${id}"></canvas></div>`;
             logBox.appendChild(card);
             const pal = ['#0284c7','#4f46e5','#10b981','#f59e0b','#ec4899','#8b5cf6'];
-            activeChartInstances[id] = { instance: new Chart(document.getElementById(id).getContext('2d'), { type: (cfg.type || 'bar').toLowerCase(), data: { labels: cfg.labels, datasets: [{ label: cfg.datasetLabel || 'Value', data: cfg.values, backgroundColor: cfg.labels.map((_,i) => pal[i%pal.length]+'CC'), borderColor: cfg.labels.map((_,i) => pal[i%pal.length]), borderWidth: 2 }] }, options: { responsive: true, maintainAspectRatio: false } }), config: cfg, palette: pal };
+            const cvs = card.querySelector(`#${id}`);
+            if (cvs) {
+                activeChartInstances[id] = { instance: new Chart(cvs.getContext('2d'), { type: (cfg.type || 'bar').toLowerCase(), data: { labels: cfg.labels, datasets: [{ label: cfg.datasetLabel || 'Value', data: cfg.values, backgroundColor: cfg.labels.map((_,i) => pal[i%pal.length]+'CC'), borderColor: cfg.labels.map((_,i) => pal[i%pal.length]), borderWidth: 2 }] }, options: { responsive: true, maintainAspectRatio: false } }), config: cfg, palette: pal };
+            }
         } catch (e) {}
     }
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 function switchChartWidgetType(id, t) {
     const e = activeChartInstances[id]; if (!e) return;
@@ -1250,8 +1459,10 @@ function checkUrlForSharedMiniApp() {
     }
 }
 
-function extractAndRenderCodeBlocks(rawText) {
-    const rx = /```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)(?:```|$)/g, logBox = document.getElementById('actionLog');
+function extractAndRenderCodeBlocks(rawText, targetSessionId = null) {
+    const rx = /```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)(?:```|$)/g;
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
     let m; while ((m = rx.exec(rawText)) !== null) {
         let lang = (m[1] || "").toLowerCase().trim(); if (lang === "mermaid") continue;
         let code = m[2].replace(/https:\s*•\s*/g, 'https://').replace(/http:\s*•\s*/g, 'http://').trim(); if (!code) continue;
@@ -1261,7 +1472,8 @@ function extractAndRenderCodeBlocks(rawText) {
         const run = ["html","htm","javascript","js","svg"].includes(lang), card = document.createElement('div');
         card.className = "code-block-card";
         card.innerHTML = `<div class="code-block-header"><div style="display:flex; align-items:center; gap:8px;"><span style="background:rgba(56,189,248,0.15); color:#38bdf8; padding:3px 8px; border-radius:6px; font-weight:700;">${escapeHtml(lang.toUpperCase())}</span><span style="color:#e2e8f0;">${escapeHtml(fn)}</span></div><div style="display:flex; gap:6px; flex-wrap:wrap;">${run ? `<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#10b981; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx})">▶ Run Live</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx}); toggleSplitStudioMode(true);">◧ Split</button>` : ''}<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#334155; color:#f8fafc;" onclick="copyCodeSnippetByIndex(${idx})">📋 Copy</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="downloadCodeSnippetByIndex(${idx})">⬇️ Save</button></div></div><pre class="code-block-pre"><code>${escapeHtml(code)}</code></pre>`;
-        logBox.appendChild(card); logBox.scrollTop = logBox.scrollHeight;
+        logBox.appendChild(card);
+        if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
     }
 }
 
@@ -1284,11 +1496,13 @@ function downloadCodeSnippetByIndex(i) { const x = generatedCodeSnippetsStore[i]
 function copyCurrentSandboxCode() { if (currentSandboxCodeObj?.code) { navigator.clipboard.writeText(currentSandboxCodeObj.code); showNotification("Copied", "Code copied!", false, { skipStore: true }); } }
 function downloadCurrentSandboxCode() { if (currentSandboxCodeObj?.code) triggerTextDownload(currentSandboxCodeObj.filename, currentSandboxCodeObj.code); }
 
-function extractAndRenderInteractiveQuiz(rawText) {
+function extractAndRenderInteractiveQuiz(rawText, targetSessionId = null) {
     const qm = rawText.match(/\[QUIZ_DATA\]([\s\S]*?)\[\/QUIZ_DATA\]/i); if (!qm) return;
     try {
         const qs = JSON.parse(qm[1].trim()); if (!Array.isArray(qs) || !qs.length) return;
-        const logBox = document.getElementById('actionLog'), qid = 'q_' + Date.now(); let score = 0;
+        const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+        if (!logBox) return;
+        const qid = 'q_' + Date.now(); let score = 0;
         const card = document.createElement('div'); card.className = "quiz-card";
         card.innerHTML = `<div style="display:flex; justify-content:space-between;"><span style="font-size:13px; font-weight:700; color:var(--accent-primary);">📝 Interactive Quiz (${qs.length})</span><span id="${qid}_s" style="font-size:12px; font-weight:700; color:var(--success);">Score: 0 / ${qs.length}</span></div>`;
         qs.forEach((q, qi) => {
@@ -1302,19 +1516,37 @@ function extractAndRenderInteractiveQuiz(rawText) {
                     const all = oc.querySelectorAll('.quiz-opt-btn'); all.forEach(b => b.disabled = true);
                     if (oi === Number(q.answer)) { btn.classList.add('correct'); score++; playTacticalSFX("complete"); }
                     else { btn.classList.add('wrong'); if (all[Number(q.answer)]) all[Number(q.answer)].classList.add('correct'); playTacticalSFX("alert"); }
-                    document.getElementById(`${qid}_s`).innerText = `Score: ${score} / ${qs.length}`;
+                    const scEl = card.querySelector(`#${qid}_s`);
+                    if (scEl) scEl.innerText = `Score: ${score} / ${qs.length}`;
                     if (q.explanation) { eb.innerText = `💡 ${q.explanation}`; eb.style.display = "block"; }
                 };
                 oc.appendChild(btn);
             });
             qb.appendChild(oc); qb.appendChild(eb); card.appendChild(qb);
         });
-        logBox.appendChild(card); renderMathInElementSafe(card); logBox.scrollTop = logBox.scrollHeight;
+        logBox.appendChild(card); renderMathInElementSafe(card);
+        if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
     } catch (e) {}
 }
 
-function renderWebSearchBadgeInFeed(q) { if (typeof playTacticalSFX === "function") playTacticalSFX("sonar"); const lb = document.getElementById('actionLog'), d = document.createElement('div'); d.innerHTML = `<span class="web-search-pill">🌐 Live News & Web Search: "${escapeHtml(q)}"</span>`; lb.appendChild(d); lb.scrollTop = lb.scrollHeight; }
-function renderTaskPlannerQueueInFeed(steps) { if (!Array.isArray(steps) || !steps.length) return; const lb = document.getElementById('actionLog'), el = document.createElement('details'); el.className = "planner-dropdown"; el.innerHTML = `<summary><span>🧠 Step-by-Step Plan (${steps.length} Steps)</span></summary><div class="planner-steps-body">${steps.map((s,i) => `<div><span style="color:var(--success); font-weight:800;">✓</span> <b>Step ${i+1}:</b> ${escapeHtml(s)}</div>`).join('')}</div>`; lb.appendChild(el); lb.scrollTop = lb.scrollHeight; }
+function renderWebSearchBadgeInFeed(q, targetSessionId = null) {
+    if (typeof playTacticalSFX === "function") playTacticalSFX("sonar");
+    const { container: lb, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!lb) return;
+    const d = document.createElement('div'); d.innerHTML = `<span class="web-search-pill">🌐 Live News &amp; Web Search: "${escapeHtml(q)}"</span>`;
+    lb.appendChild(d);
+    if (!isBackground) lb.scrollTop = lb.scrollHeight;
+}
+
+function renderTaskPlannerQueueInFeed(steps, targetSessionId = null) {
+    if (!Array.isArray(steps) || !steps.length) return;
+    const { container: lb, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!lb) return;
+    const el = document.createElement('details'); el.className = "planner-dropdown";
+    el.innerHTML = `<summary><span>🧠 Step-by-Step Plan (${steps.length} Steps)</span></summary><div class="planner-steps-body">${steps.map((s,i) => `<div><span style="color:var(--success); font-weight:800;">✓</span> <b>Step ${i+1}:</b> ${escapeHtml(s)}</div>`).join('')}</div>`;
+    lb.appendChild(el);
+    if (!isBackground) lb.scrollTop = lb.scrollHeight;
+}
 function triggerTextDownload(fn, txt) { const url = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" })); downloadMediaUrlHelper(url, fn); URL.revokeObjectURL(url); }
 
 function collectActiveChatMessagesFromDOM() {
@@ -1335,7 +1567,7 @@ function exportSecurityReportCSV() { if (cachedThreatLogs.length) openAuditOrCha
 function exportSecurityReportTXT() { if (cachedThreatLogs.length) openAuditOrChatInPreviewStudio("txt", "Security_Audit", cachedThreatLogs.map(t => `[${t.timestamp}] ${t.event_type} | ${t.username} | ${t.ip_address} | ${t.details}`).join("\n"), false); }
 
 // ==========================================================
-// OFFICIAL KIZA SECURITY MANAGEMENT FORENSIC RECORD PDF
+// 11. OFFICIAL KIZA SECURITY MANAGEMENT FORENSIC RECORD PDF
 // ==========================================================
 function exportSecurityReportPDF() {
     if (!cachedThreatLogs || !cachedThreatLogs.length) {
@@ -1375,6 +1607,6 @@ function exportSecurityReportPDF() {
         return `<div class="kiza-avoid-break" style="border:1px solid #cbd5e1; border-left:4px solid ${col}; border-radius:9px; background:#fff; margin-bottom:12px; overflow:hidden; page-break-inside:avoid;"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:${bg}; padding:7px 12px; border-bottom:1px solid #e2e8f0; flex-wrap:wrap;"><div style="display:flex; align-items:center; gap:7px;"><span style="font-family:monospace; font-size:10px; font-weight:800; color:#0f172a; background:#fff; border:1px solid #cbd5e1; padding:2px 6px; border-radius:4px;">INC-${String(t.id || (cachedThreatLogs.length - idx)).padStart(4, '0')}</span><span style="font-size:9.5px; font-weight:800; color:#fff; background:${col}; padding:2px 7px; border-radius:4px;">${sev}</span><span style="font-size:11px; font-weight:800; color:#0f172a;">${escapeHtml(ev)}</span></div><span style="font-family:monospace; font-size:10px; font-weight:700; color:#334155;">${escapeHtml(t.timestamp || nowIst)}</span></div><div style="display:flex; gap:12px; padding:10px 12px;">${picBox}<div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; font-size:11px; color:#0f172a;"><div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TARGET ACCOUNT</div><div style="font-size:11.5px; font-weight:800;">${escapeHtml(t.username || "UNKNOWN")}</div></div><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">SOURCE IP ADDRESS</div><div style="font-family:monospace; font-size:11.5px; font-weight:800; color:${col};">${escapeHtml(t.ip_address || "unknown")}</div></div></div><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">INCIDENT DETAILS</div><div style="font-size:11px; font-weight:600; color:#1e293b;">${escapeHtml(parsed.reason)}</div></div><div style="display:flex; flex-wrap:wrap; gap:10px; font-size:10px; color:#334155;"><span><b>Location:</b> ${escapeHtml(parsed.location)}</span><span><b>ISP:</b> ${escapeHtml(parsed.isp)}</span><span><b>GPS:</b> ${escapeHtml(parsed.gps)}</span></div></div></div></div>`;
     }).join("");
 
-    const dossier = `<div style="font-family:'Inter',Arial,sans-serif; background:#fff; color:#0f172a; padding:22px 26px; border-radius:10px; border:1px solid #cbd5e1;"><div class="kiza-avoid-break" style="background:linear-gradient(135deg,#090d16 0%,#1e293b 70%,#450a0a 100%); color:#fff; padding:18px 22px; border-radius:10px; border-bottom:4px solid #dc2626; margin-bottom:16px;"><div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.18); padding-bottom:8px; margin-bottom:10px;"><span style="font-family:monospace; font-size:9px; font-weight:800; color:#fca5a5; letter-spacing:2px;">CONFIDENTIAL • INTERNAL SECURITY RECORD • RANKS 1–4</span><span style="font-family:monospace; font-size:9px; font-weight:800; background:#dc2626; padding:2px 8px; border-radius:4px;">OFFICIAL AUDIT</span></div><div style="display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap;"><div><div style="font-size:21px; font-weight:900; letter-spacing:1.2px; color:#fff;">KIZA SECURITY MANAGEMENT</div><div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Forensic Intrusion Ledger, IP Geolocation & Evidence Record</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; color:#e2e8f0; border-left:1px solid rgba(255,255,255,0.22); padding-left:12px;"><div><b>RECORD ID:</b> ${escapeHtml(reportId)}</div><div><b>OFFICER:</b> ${escapeHtml(officerName)} (${escapeHtml(officerRank)})</div><div><b>ISSUED:</b> ${escapeHtml(nowIst)} IST</div></div></div></div><div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px;"><div style="background:#f8fafc; border:1px solid #cbd5e1; border-top:3px solid #0f172a; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TOTAL INCIDENTS</div><div style="font-size:19px; font-weight:900;">${cachedThreatLogs.length}</div></div><div style="background:#fef2f2; border:1px solid #fecaca; border-top:3px solid #dc2626; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#991b1b;">CRITICAL THREATS</div><div style="font-size:19px; font-weight:900; color:#dc2626;">${critCount}</div></div><div style="background:#eff6ff; border:1px solid #bfdbfe; border-top:3px solid #1d4ed8; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#1e40af;">UNIQUE SOURCE IPs</div><div style="font-size:19px; font-weight:900; color:#1d4ed8;">${uniqueIps.size}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #059669; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">VISUAL EVIDENCE</div><div style="font-size:19px; font-weight:900; color:#059669;">${evCount}</div></div></div>${liveBanBanner ? `<div class="kiza-avoid-break" style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #b91c1c; border-radius:8px; padding:9px 12px; margin-bottom:14px; font-size:10.5px; color:#7f1d1d;"><b>ACTIVE ENFORCEMENT ROSTER:</b> ${escapeHtml(liveBanBanner)}</div>` : ''}<div style="font-size:11px; font-weight:800; border-bottom:2px solid #0f172a; padding-bottom:5px; margin-bottom:12px;">CHRONOLOGICAL INCIDENT & EVIDENCE LOG (${cachedThreatLogs.length})</div>${cardsHtml}<div class="kiza-avoid-break" style="margin-top:14px; padding-top:10px; border-top:2px solid #0f172a; display:flex; justify-content:space-between; font-family:monospace; font-size:9px; color:#475569;"><span><b>KIZA SECURITY MANAGEMENT</b> • RECORD ${escapeHtml(reportId)} • DO NOT DISTRIBUTE</span><span>AUTHORIZED: ${escapeHtml(officerName)} • ${escapeHtml(nowIst)} IST</span></div></div>`;
+    const dossier = `<div style="font-family:'Inter',Arial,sans-serif; background:#fff; color:#0f172a; padding:22px 26px; border-radius:10px; border:1px solid #cbd5e1;"><div class="kiza-avoid-break" style="background:linear-gradient(135deg,#090d16 0%,#1e293b 70%,#450a0a 100%); color:#fff; padding:18px 22px; border-radius:10px; border-bottom:4px solid #dc2626; margin-bottom:16px;"><div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.18); padding-bottom:8px; margin-bottom:10px;"><span style="font-family:monospace; font-size:9px; font-weight:800; color:#fca5a5; letter-spacing:2px;">CONFIDENTIAL • INTERNAL SECURITY RECORD • RANKS 1–4</span><span style="font-family:monospace; font-size:9px; font-weight:800; background:#dc2626; padding:2px 8px; border-radius:4px;">OFFICIAL AUDIT</span></div><div style="display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap;"><div><div style="font-size:21px; font-weight:900; letter-spacing:1.2px; color:#fff;">KIZA SECURITY MANAGEMENT</div><div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Forensic Intrusion Ledger, IP Geolocation &amp; Evidence Record</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; color:#e2e8f0; border-left:1px solid rgba(255,255,255,0.22); padding-left:12px;"><div><b>RECORD ID:</b> ${escapeHtml(reportId)}</div><div><b>OFFICER:</b> ${escapeHtml(officerName)} (${escapeHtml(officerRank)})</div><div><b>ISSUED:</b> ${escapeHtml(nowIst)} IST</div></div></div></div><div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px;"><div style="background:#f8fafc; border:1px solid #cbd5e1; border-top:3px solid #0f172a; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TOTAL INCIDENTS</div><div style="font-size:19px; font-weight:900;">${cachedThreatLogs.length}</div></div><div style="background:#fef2f2; border:1px solid #fecaca; border-top:3px solid #dc2626; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#991b1b;">CRITICAL THREATS</div><div style="font-size:19px; font-weight:900; color:#dc2626;">${critCount}</div></div><div style="background:#eff6ff; border:1px solid #bfdbfe; border-top:3px solid #1d4ed8; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#1e40af;">UNIQUE SOURCE IPs</div><div style="font-size:19px; font-weight:900; color:#1d4ed8;">${uniqueIps.size}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #059669; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">VISUAL EVIDENCE</div><div style="font-size:19px; font-weight:900; color:#059669;">${evCount}</div></div></div>${liveBanBanner ? `<div class="kiza-avoid-break" style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #b91c1c; border-radius:8px; padding:9px 12px; margin-bottom:14px; font-size:10.5px; color:#7f1d1d;"><b>ACTIVE ENFORCEMENT ROSTER:</b> ${escapeHtml(liveBanBanner)}</div>` : ''}<div style="font-size:11px; font-weight:800; border-bottom:2px solid #0f172a; padding-bottom:5px; margin-bottom:12px;">CHRONOLOGICAL INCIDENT &amp; EVIDENCE LOG (${cachedThreatLogs.length})</div>${cardsHtml}<div class="kiza-avoid-break" style="margin-top:14px; padding-top:10px; border-top:2px solid #0f172a; display:flex; justify-content:space-between; font-family:monospace; font-size:9px; color:#475569;"><span><b>KIZA SECURITY MANAGEMENT</b> • RECORD ${escapeHtml(reportId)} • DO NOT DISTRIBUTE</span><span>AUTHORIZED: ${escapeHtml(officerName)} • ${escapeHtml(nowIst)} IST</span></div></div>`;
     openAuditOrChatInPreviewStudio("pdf", "Security_Management_Record", dossier, true);
 }
