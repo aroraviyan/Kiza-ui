@@ -1,15 +1,101 @@
 // ==========================================================
-// KIZA v11.11 — MAIN WORKSPACE, UNLIMITED MEDIA STREAMER & SAVED-CHAT REPLAY
+// KIZA v12.0 — CONCURRENT MULTI-CHAT ENGINE, HOLD MENU & SAVED-CHAT REPLAY
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-// Silently wake Render container on page load
 fetch(`${SERVER_URL}/health`).catch(() => {});
 
 // ==========================================================
-// 1. VIEWPORT LOCK, OFFLINE BANNER, TOOLS MENU & PWA
+// 1. CONCURRENT MULTI-CHAT STATE & ACCOUNT ISOLATION
+// ==========================================================
+const sessionDomBuckets = new Map(); // key: `${accountKey}::${sessionId}` -> detached HTMLDivElement
+const activeSessionJobs = new Map(); // key: `${accountKey}::${sessionId}` -> { abortController, statusText, startedAt }
+let lastActiveAccountScope = "";
+let activeContextSessionId = null;
+
+function getAccountScopeKey() {
+    const raw = (typeof currentDBUser !== "undefined" && currentDBUser && currentDBUser !== "guest")
+        ? currentDBUser
+        : (typeof resolveDBUser === "function" ? resolveDBUser(currentUser || "guest") : "guest");
+    return String(raw || "guest").toLowerCase().trim();
+}
+
+function makeScopedSessionKey(sessionId, acctKey = null) {
+    return `${acctKey || getAccountScopeKey()}::${sessionId || "default_session"}`;
+}
+
+function getOrCreateSessionDomBucket(sessionId, acctKey = null) {
+    const key = makeScopedSessionKey(sessionId, acctKey);
+    if (!sessionDomBuckets.has(key)) {
+        const div = document.createElement('div');
+        sessionDomBuckets.set(key, div);
+    }
+    return sessionDomBuckets.get(key);
+}
+
+function parkCurrentSessionDom() {
+    const logBox = document.getElementById('actionLog');
+    if (!logBox || !currentSessionId) return;
+    const bucket = getOrCreateSessionDomBucket(currentSessionId);
+    while (logBox.firstChild) {
+        bucket.appendChild(logBox.firstChild);
+    }
+}
+
+function restoreSessionDomIfCached(sessionId) {
+    const logBox = document.getElementById('actionLog');
+    const key = makeScopedSessionKey(sessionId);
+    if (!logBox || !sessionDomBuckets.has(key)) return false;
+    const bucket = sessionDomBuckets.get(key);
+    if (!bucket.childNodes.length) return false;
+    logBox.innerHTML = "";
+    while (bucket.firstChild) {
+        logBox.appendChild(bucket.firstChild);
+    }
+    logBox.scrollTop = logBox.scrollHeight;
+    return true;
+}
+
+function isSessionJobRunning(sessionId = currentSessionId, acctKey = null) {
+    return activeSessionJobs.has(makeScopedSessionKey(sessionId, acctKey));
+}
+
+function syncComposerJobStateUI() {
+    const runningHere = isSessionJobRunning(currentSessionId);
+    isChatActive = runningHere;
+    setSendButtonToStopMode(runningHere);
+    const orbEl = document.getElementById('orb');
+    if (orbEl) orbEl.classList.toggle('processing', runningHere);
+    const statusEl = document.getElementById('uiStatus');
+    if (statusEl) {
+        if (runningHere) {
+            const job = activeSessionJobs.get(makeScopedSessionKey(currentSessionId));
+            statusEl.innerText = job?.statusText || "Thinking...";
+        } else {
+            const bgCount = Array.from(activeSessionJobs.keys()).filter(k => k.startsWith(`${getAccountScopeKey()}::`)).length;
+            const baseTxt = `${cleanDisplayNameOnly(currentUser)} • Rank ${currentRankNum}`;
+            statusEl.innerText = bgCount > 0 ? `${baseTxt} • ${bgCount} active` : baseTxt;
+        }
+    }
+}
+
+function ensureAccountIsolation() {
+    const curScope = getAccountScopeKey();
+    if (lastActiveAccountScope && lastActiveAccountScope !== curScope) {
+        // Detach previous account's active DOM without cancelling its background server saves
+        const logBox = document.getElementById('actionLog');
+        if (logBox && currentSessionId) {
+            const oldBucket = getOrCreateSessionDomBucket(currentSessionId, lastActiveAccountScope);
+            while (logBox.firstChild) oldBucket.appendChild(logBox.firstChild);
+        }
+    }
+    lastActiveAccountScope = curScope;
+}
+
+// ==========================================================
+// 2. VIEWPORT LOCK, OFFLINE BANNER, TOOLS MENU & PWA
 // ==========================================================
 (function initAutoViewportAdapter() {
     function syncViewportHeight() {
@@ -44,6 +130,12 @@ function toggleHeaderToolsMenu(e) {
     if (menu) menu.classList.toggle('open');
 }
 
+function closeChatContextMenu() {
+    const ctx = document.getElementById('chatContextMenu');
+    if (ctx) ctx.style.display = "none";
+    activeContextSessionId = null;
+}
+
 document.addEventListener('click', (e) => {
     const menu = document.getElementById('headerToolsMenu');
     if (menu && menu.classList.contains('open') && !e.target.closest('#headerToolsMenu') && !e.target.closest('[onclick*="toggleHeaderToolsMenu"]')) {
@@ -51,6 +143,14 @@ document.addEventListener('click', (e) => {
     }
     const autoBox = document.getElementById('slashAutocomplete');
     if (autoBox && !e.target.closest('.input-container')) autoBox.style.display = 'none';
+    const ctx = document.getElementById('chatContextMenu');
+    if (ctx && ctx.style.display !== 'none' && !e.target.closest('#chatContextMenu')) {
+        closeChatContextMenu();
+    }
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeChatContextMenu();
 });
 
 let deferredPWAPrompt = null;
@@ -75,7 +175,7 @@ async function triggerPWAInstall() {
 }
 
 // ==========================================================
-// 2. BATTERY HUD, POWER SAVER & SOUND EFFECTS
+// 3. BATTERY HUD, POWER SAVER & SOUND EFFECTS
 // ==========================================================
 let powerSaverActive = false;
 let batteryLevelPct = 100;
@@ -95,9 +195,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v11.11",
-        title: "Zero Third-Party Popups, Unlimited Media & Persistent Saved-Chat Replay",
-        description: "Removed Puter.js completely to eliminate Low Balance and third-party popups, added unlimited server-side images + multi-scene animated .webm videos, encrypted PostgreSQL session_media persistence so images, videos & files reappear in saved chats, self-hosted SVG CAPTCHA, and KIZA SECURITY MANAGEMENT forensic PDFs.",
+        version: "v12.0",
+        title: "Click CAPTCHA, Gmail OTP Auth, Hold Menu & Concurrent Multi-Chat",
+        description: "Replaced text CAPTCHA with Click-to-Verify on every login (including Google Sign-In), switched accounts to Gmail-only with 6-digit email verification codes, added Hold/Right-Click sidebar menu (Pin/Delete), upgraded to concurrent background multi-chat generation, and sharpened HD images & videos.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -182,7 +282,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ==========================================================
-// 3. TEXT SANITIZERS, INDIAN VOICE + EMOJI REACTIONS & SPEECH INPUT
+// 4. TEXT SANITIZERS, INDIAN VOICE + EMOJI REACTIONS & SPEECH INPUT
 // ==========================================================
 function stripSlashesFromText(textStr) {
     if (!textStr) return "";
@@ -349,7 +449,7 @@ function initWakeWordEngine() {
     const rec = new SR();
     rec.continuous = true; rec.interimResults = true; rec.lang = getSelectedSpeechLocale();
     rec.onresult = (event) => {
-        if (isChatActive || isKizaSpeaking || isPinLocked) return;
+        if (isSessionJobRunning(currentSessionId) || isKizaSpeaking || isPinLocked) return;
         let finalStr = "";
         for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal) finalStr += event.results[i][0].transcript;
         const transcript = finalStr.trim();
@@ -378,7 +478,7 @@ function toggleWakeWord() {
 }
 
 // ==========================================================
-// 4. CAMERA & HARDWARE SELECTORS
+// 5. CAMERA & HARDWARE SELECTORS
 // ==========================================================
 async function refreshHardwareDeviceDropdowns() {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -446,7 +546,7 @@ function toggleVisionDrawer() {
 }
 
 // ==========================================================
-// 5. SIDEBAR, PERSISTENT SAVED-CHAT REPLAY, MEMORY VAULT & PERSONAS
+// 6. SIDEBAR HOLD/RIGHT-CLICK MENU, PINNED CHATS & SAVED REPLAY
 // ==========================================================
 function toggleSidebarCollapse() {
     const sb = document.getElementById('appSidebar'), bd = document.getElementById('sidebarBackdrop');
@@ -461,7 +561,61 @@ function toggleMobileSidebar(forceOpen) {
     }
 }
 
-function getPinnedStorageKey() { return `kiza_pinned_msgs_${currentDBUser || 'guest'}`; }
+function getPinnedStorageKey() { return `kiza_pinned_msgs_${getAccountScopeKey()}`; }
+function getPinnedChatsStorageKey() { return `kiza_pinned_chats_${getAccountScopeKey()}`; }
+
+function getPinnedChatSessionIds() {
+    return safeGetJSON(getPinnedChatsStorageKey(), []);
+}
+
+function isChatSessionPinned(sessionId) {
+    return getPinnedChatSessionIds().includes(sessionId);
+}
+
+function togglePinChatSession(sessionId) {
+    if (!sessionId) return;
+    let list = getPinnedChatSessionIds();
+    if (list.includes(sessionId)) {
+        list = list.filter(id => id !== sessionId);
+    } else {
+        list.unshift(sessionId);
+    }
+    safeSetItem(getPinnedChatsStorageKey(), JSON.stringify(list.slice(0, 40)));
+    refreshSidebarChatSessions();
+}
+
+function openChatContextMenu(sessionId, clientX, clientY) {
+    const ctx = document.getElementById('chatContextMenu');
+    const pinBtn = document.getElementById('ctxPinChatBtn');
+    const delBtn = document.getElementById('ctxDeleteChatBtn');
+    if (!ctx || !pinBtn || !delBtn) return;
+
+    activeContextSessionId = sessionId;
+    const pinned = isChatSessionPinned(sessionId);
+    pinBtn.innerText = pinned ? "📌 Unpin Chat" : "📌 Pin Chat";
+
+    pinBtn.onclick = (e) => {
+        e.stopPropagation();
+        const sid = activeContextSessionId;
+        closeChatContextMenu();
+        if (sid) togglePinChatSession(sid);
+    };
+    delBtn.onclick = (e) => {
+        e.stopPropagation();
+        const sid = activeContextSessionId;
+        closeChatContextMenu();
+        if (sid) deleteSidebarSessionItem(sid);
+    };
+
+    ctx.style.display = "flex";
+    const menuW = 185, menuH = 92;
+    const x = Math.min(window.innerWidth - menuW - 10, Math.max(10, clientX));
+    const y = Math.min(window.innerHeight - menuH - 10, Math.max(10, clientY));
+    ctx.style.left = `${x}px`;
+    ctx.style.top = `${y}px`;
+    playTacticalSFX("click");
+}
+
 function switchSidebarTab(tabName) {
     const isChats = (tabName === 'chats');
     document.getElementById('sidebarTabChats').classList.toggle('active', isChats);
@@ -508,48 +662,143 @@ function removePinnedItemByIndex(idx) {
 }
 
 async function refreshSidebarChatSessions() {
+    ensureAccountIsolation();
     const container = document.getElementById('sidebarSessionsList');
     if (!container || !currentUser || currentUser === "Guest") return;
-    const cacheKey = `kiza_offline_sess_${currentDBUser}`;
+    const cacheKey = `kiza_offline_sess_${getAccountScopeKey()}`;
     let sessionsList = [];
     try {
-        const targetU = (currentDBUser && currentDBUser !== "guest") ? currentDBUser : resolveDBUser(currentUser);
+        const targetU = getAccountScopeKey();
         const data = await (await fetch(`${SERVER_URL}/api/history/sessions?target_user=${encodeURIComponent(targetU)}`)).json();
-        if (data.success && Array.isArray(data.sessions)) { sessionsList = data.sessions; safeSetItem(cacheKey, JSON.stringify(sessionsList.slice(0, 25))); }
-    } catch (e) { sessionsList = safeGetJSON(cacheKey, []); }
-    if (!sessionsList.length) { container.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:8px;">No recent chats yet</div>`; return; }
+        if (data.success && Array.isArray(data.sessions)) {
+            sessionsList = data.sessions;
+            safeSetItem(cacheKey, JSON.stringify(sessionsList.slice(0, 30)));
+        }
+    } catch (e) {
+        sessionsList = safeGetJSON(cacheKey, []);
+    }
+
+    // Include any active brand-new local chat currently running in background even before DB lists it
+    const acctPrefix = `${getAccountScopeKey()}::`;
+    activeSessionJobs.forEach((job, scopedKey) => {
+        if (!scopedKey.startsWith(acctPrefix)) return;
+        const sid = scopedKey.slice(acctPrefix.length);
+        if (!sessionsList.some(s => s.id === sid)) {
+            sessionsList.unshift({ id: sid, title: job.titleHint || "Active Chat" });
+        }
+    });
+
+    if (!sessionsList.length) {
+        container.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:8px;">No recent chats yet</div>`;
+        return;
+    }
+
+    const pinnedIds = getPinnedChatSessionIds();
+    sessionsList.sort((a, b) => {
+        const aPin = pinnedIds.includes(a.id) ? 1 : 0;
+        const bPin = pinnedIds.includes(b.id) ? 1 : 0;
+        return bPin - aPin;
+    });
+
     container.innerHTML = "";
-    sessionsList.slice(0, 22).forEach(s => {
+    sessionsList.slice(0, 26).forEach(s => {
+        const isPinned = pinnedIds.includes(s.id);
+        const isRunning = isSessionJobRunning(s.id);
         const row = document.createElement('div');
         row.className = `sidebar-chat-item ${s.id === currentSessionId ? 'active' : ''}`;
-        row.innerHTML = `<span class="sidebar-chat-title">💬 ${escapeHtml(s.title || 'Chat')}</span><button type="button" class="sidebar-chat-del" title="Delete">✕</button>`;
-        row.querySelector('.sidebar-chat-title').onclick = () => loadSessionDirectlyFromSidebar(s.id);
-        row.querySelector('.sidebar-chat-del').onclick = (e) => { e.stopPropagation(); deleteSidebarSessionItem(s.id); };
+        row.title = "Tap to open • Hold or Right-Click to Pin or Delete";
+        row.style.userSelect = "none";
+
+        const iconPrefix = isRunning ? "⏳" : (isPinned ? "📌" : "💬");
+        row.innerHTML = `<span class="sidebar-chat-title" style="flex:1;">${iconPrefix} ${escapeHtml(s.title || 'Chat')}</span>${isRunning ? '<span style="font-size:9.5px; font-weight:800; color:var(--accent-primary); margin-left:4px;">LIVE</span>' : ''}`;
+
+        let holdTimer = null;
+        let longPressed = false;
+        let pressX = 0, pressY = 0;
+
+        const clearHold = () => {
+            if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        };
+
+        row.addEventListener('pointerdown', (ev) => {
+            if (ev.button === 2) return;
+            longPressed = false;
+            pressX = ev.clientX;
+            pressY = ev.clientY;
+            clearHold();
+            holdTimer = setTimeout(() => {
+                longPressed = true;
+                openChatContextMenu(s.id, pressX, pressY);
+            }, 460);
+        });
+        row.addEventListener('pointermove', (ev) => {
+            if (holdTimer && (Math.abs(ev.clientX - pressX) > 10 || Math.abs(ev.clientY - pressY) > 10)) {
+                clearHold();
+            }
+        });
+        row.addEventListener('pointerup', clearHold);
+        row.addEventListener('pointercancel', clearHold);
+        row.addEventListener('pointerleave', clearHold);
+
+        row.addEventListener('contextmenu', (ev) => {
+            ev.preventDefault();
+            clearHold();
+            openChatContextMenu(s.id, ev.clientX, ev.clientY);
+        });
+
+        row.addEventListener('click', () => {
+            if (longPressed) { longPressed = false; return; }
+            loadSessionDirectlyFromSidebar(s.id);
+        });
+
         container.appendChild(row);
     });
 }
 
 async function loadSessionDirectlyFromSidebar(sessionId) {
     if (!sessionId) return;
-    currentSessionId = sessionId;
+    ensureAccountIsolation();
+    closeChatContextMenu();
     toggleMobileSidebar(false);
+
+    if (sessionId === currentSessionId && document.getElementById('actionLog')?.children.length > 0) {
+        syncComposerJobStateUI();
+        return;
+    }
+
+    // Park current chat's live DOM so any running generation keeps streaming uninterrupted!
+    parkCurrentSessionDom();
+    currentSessionId = sessionId;
+
+    // If this chat is already alive in memory (e.g. generating in background or recently visited), restore its live DOM directly!
+    if (restoreSessionDomIfCached(sessionId)) {
+        syncComposerJobStateUI();
+        refreshSidebarChatSessions();
+        return;
+    }
+
     const logBox = document.getElementById('actionLog');
-    logBox.innerHTML = `<div>> <b>[KIZA]:</b> Loading conversation & saved media...</div>`;
+    logBox.innerHTML = `<div>> <b>[KIZA]:</b> Loading conversation...</div>`;
+    syncComposerJobStateUI();
+
+    const targetAccount = getAccountScopeKey();
     let historyArr = [];
     let mediaMap = {};
     try {
-        const targetU = (currentDBUser && currentDBUser !== "guest") ? currentDBUser : resolveDBUser(currentUser);
-        const data = await (await fetch(`${SERVER_URL}/api/history/messages?session_id=${encodeURIComponent(sessionId)}&target_user=${encodeURIComponent(targetU)}`)).json();
+        const data = await (await fetch(`${SERVER_URL}/api/history/messages?session_id=${encodeURIComponent(sessionId)}&target_user=${encodeURIComponent(targetAccount)}`)).json();
         if (data.success && Array.isArray(data.history)) {
             historyArr = data.history;
             mediaMap = data.media_map || {};
-            safeSetItem(`kiza_offline_msgs_${sessionId}`, JSON.stringify(historyArr.slice(-40)));
+            safeSetItem(`kiza_offline_msgs_${targetAccount}_${sessionId}`, JSON.stringify(historyArr.slice(-40)));
         }
     } catch (e) {
-        historyArr = safeGetJSON(`kiza_offline_msgs_${sessionId}`, []);
+        historyArr = safeGetJSON(`kiza_offline_msgs_${targetAccount}_${sessionId}`, []);
     }
 
-    logBox.innerHTML = "";
+    const isStillViewing = (currentSessionId === sessionId && getAccountScopeKey() === targetAccount);
+    const targetContainer = isStillViewing ? logBox : getOrCreateSessionDomBucket(sessionId, targetAccount);
+    targetContainer.innerHTML = "";
+
     if (historyArr.length) {
         const lbl = cleanDisplayNameOnly(currentUser).toUpperCase();
         for (const log of historyArr) {
@@ -561,31 +810,29 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
             bTag.textContent = log.role === "USER" ? `[${lbl}]: ` : `[KIZA]: `;
             const spanTag = document.createElement('span'); spanTag.textContent = cleanMsg;
             div.textContent = "> "; div.appendChild(bTag); div.appendChild(spanTag);
-            logBox.appendChild(div); renderMathInElementSafe(spanTag);
+            targetContainer.appendChild(div); renderMathInElementSafe(spanTag);
 
             if (log.role !== "USER") {
                 appendMessageActionBar(div, cleanMsg, "");
 
-                // 1. Restore persisted AI Images & Multi-Scene Animated Videos from PostgreSQL session_media
                 const medM = rawMsg.match(/\[MEDIA_ID:([^\]]+)\]/i);
                 if (medM && mediaMap[medM[1].trim()]) {
                     const medObj = mediaMap[medM[1].trim()];
                     if (medObj.media_type === "image" && medObj.payload?.image_base64 && typeof generateAndRenderFreeImageCard === "function") {
-                        await generateAndRenderFreeImageCard(medObj.prompt || "Saved AI Picture", medObj.payload.image_base64, null, true);
+                        await generateAndRenderFreeImageCard(medObj.prompt || "Picture", medObj.payload.image_base64, null, true, sessionId);
                     } else if (medObj.media_type === "video" && Array.isArray(medObj.payload?.frames) && typeof generateAndRenderFreeVideoCard === "function") {
-                        await generateAndRenderFreeVideoCard(medObj.prompt || "Saved AI Video", medObj.payload.frames, true);
+                        await generateAndRenderFreeVideoCard(medObj.prompt || "Video", medObj.payload.frames, true, sessionId);
                     }
                 } else {
                     const legacyImg = rawMsg.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
                     const legacyVid = rawMsg.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
                     if (legacyImg && typeof generateAndRenderFreeImageCard === "function") {
-                        await generateAndRenderFreeImageCard(legacyImg[1].trim(), null, null, true);
+                        await generateAndRenderFreeImageCard(legacyImg[1].trim(), null, null, true, sessionId);
                     } else if (legacyVid && typeof generateAndRenderFreeVideoCard === "function") {
-                        await generateAndRenderFreeVideoCard(legacyVid[1].trim(), null, true);
+                        await generateAndRenderFreeVideoCard(legacyVid[1].trim(), null, true, sessionId);
                     }
                 }
 
-                // 2. Restore saved PDF / Word (.docx) / Excel (.xlsx) / PowerPoint (.pptx) / CSV cards
                 if (rawMsg.includes("[GENERATE_FILE:")) {
                     const fm = rawMsg.match(/\[GENERATE_FILE:([^:]+):([^:\]]+)(?::([^\]]+))?\]/);
                     if (fm && typeof renderInChatVisualFileCard === "function") {
@@ -595,52 +842,72 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
                         if ((fExt === "pdf" || fExt === "pptx") && typeof preloadAllQueryImagesInContent === "function") {
                             preloadAllQueryImagesInContent(rawMsg).catch(() => {});
                         }
-                        renderInChatVisualFileCard(fExt, fTopic, rawMsg, null, fTheme, fTheme === "movie_theater" ? "movie_theater" : "infographic");
+                        renderInChatVisualFileCard(fExt, fTopic, rawMsg, null, fTheme, fTheme === "movie_theater" ? "movie_theater" : "infographic", sessionId);
                     }
                 }
 
-                // 3. Restore Mermaid diagrams, Chart.js graphs, Code sandboxes & Interactive Quizzes
-                if (/```mermaid/i.test(rawMsg)) await extractAndRenderMermaidBlocks(rawMsg);
-                if (rawMsg.includes("[CHART_DATA]")) extractAndRenderChartBlocks(rawMsg);
-                if (rawMsg.includes("```")) extractAndRenderCodeBlocks(rawMsg);
-                if (rawMsg.includes("[QUIZ_DATA]")) extractAndRenderInteractiveQuiz(rawMsg);
+                if (/```mermaid/i.test(rawMsg)) await extractAndRenderMermaidBlocks(rawMsg, sessionId);
+                if (rawMsg.includes("[CHART_DATA]")) extractAndRenderChartBlocks(rawMsg, sessionId);
+                if (rawMsg.includes("```")) extractAndRenderCodeBlocks(rawMsg, sessionId);
+                if (rawMsg.includes("[QUIZ_DATA]")) extractAndRenderInteractiveQuiz(rawMsg, sessionId);
             }
         }
-        logBox.scrollTop = logBox.scrollHeight;
+        if (currentSessionId === sessionId) targetContainer.scrollTop = targetContainer.scrollHeight;
     } else {
-        logBox.innerHTML = `<div>> <b>[KIZA]:</b> Conversation loaded.</div>`;
+        targetContainer.innerHTML = `<div>> <b>[KIZA]:</b> Conversation loaded.</div>`;
     }
+    syncComposerJobStateUI();
     refreshSidebarChatSessions();
 }
 
 async function deleteSidebarSessionItem(sessionId) {
-    localStorage.removeItem(`kiza_offline_msgs_${sessionId}`);
+    const acctKey = getAccountScopeKey();
+    const scopedKey = makeScopedSessionKey(sessionId, acctKey);
+
+    // Abort if this specific chat had a running job
+    const job = activeSessionJobs.get(scopedKey);
+    if (job?.abortController) {
+        try { job.abortController.abort(); } catch (e) {}
+    }
+    activeSessionJobs.delete(scopedKey);
+    sessionDomBuckets.delete(scopedKey);
+
+    localStorage.removeItem(`kiza_offline_msgs_${acctKey}_${sessionId}`);
+    const pinned = getPinnedChatSessionIds().filter(id => id !== sessionId);
+    safeSetItem(getPinnedChatsStorageKey(), JSON.stringify(pinned));
+
     try {
-        await fetch(`${SERVER_URL}/api/history/clear`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId }) });
-        if (sessionId === currentSessionId) startNewSession();
-        refreshSidebarChatSessions();
+        await fetch(`${SERVER_URL}/api/history/clear`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId })
+        });
     } catch (e) {}
+
+    if (sessionId === currentSessionId) {
+        currentSessionId = generateSessionId();
+        document.getElementById('actionLog').innerHTML = `<div>> <b>[KIZA]:</b> Chat deleted. Fresh conversation ready!</div>`;
+        syncComposerJobStateUI();
+    }
+    refreshSidebarChatSessions();
 }
 
 async function clearCurrentActiveChatPermanently() {
-    localStorage.removeItem(`kiza_offline_msgs_${currentSessionId}`);
-    try { await fetch(`${SERVER_URL}/api/history/clear`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: currentSessionId }) }); } catch (e) {}
-    currentSessionId = generateSessionId();
-    if (typeof kizaContinuityState !== "undefined") {
-        kizaContinuityState = { type: null, title: "", imageBase64: null, videoMeta: null, lastPrompt: "", docExt: "", docTheme: "cyber_dark", docLayout: "infographic", docBlueprint: "", docRawContent: "" };
-    }
-    document.getElementById('actionLog').innerHTML = `<div>> <b>[KIZA]:</b> Current chat permanently deleted!</div>`;
-    refreshSidebarChatSessions();
+    await deleteSidebarSessionItem(currentSessionId);
 }
 
 function startNewSession() {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
+    ensureAccountIsolation();
+    // Keep any currently generating chat alive in the background!
+    parkCurrentSessionDom();
     currentSessionId = generateSessionId();
     clearImageAttachment();
     if (typeof kizaContinuityState !== "undefined") {
         kizaContinuityState = { type: null, title: "", imageBase64: null, videoMeta: null, lastPrompt: "", docExt: "", docTheme: "cyber_dark", docLayout: "infographic", docBlueprint: "", docRawContent: "" };
     }
-    document.getElementById('actionLog').innerHTML = `<div>> <b>[KIZA]:</b> Fresh conversation started! Ask me anything—in English, Hindi, or Punjabi.</div>`;
+    document.getElementById('actionLog').innerHTML = `<div>> <b>[KIZA]:</b> Fresh conversation started! Other chats keep running in the background.</div>`;
+    syncComposerJobStateUI();
     refreshSidebarChatSessions();
 }
 
@@ -648,7 +915,7 @@ function startNewSession() {
 function openProfileMemoryModal() { if (isPinLocked) { openPinGate(pinGateMode); return; } toggleMobileSidebar(false); document.getElementById('profileMemoryModal').style.display = "flex"; loadUserProfileAndMemory(); }
 function closeProfileMemoryModal() { document.getElementById('profileMemoryModal').style.display = "none"; }
 async function loadUserProfileAndMemory() {
-    const localKey = `kiza_mem_vault_${currentDBUser}`;
+    const localKey = `kiza_mem_vault_${getAccountScopeKey()}`;
     const cached = safeGetJSON(localKey, { email: "", age: "", bio: "", memory_notes: "" });
     document.getElementById('profEmailInput').value = cached.email || "";
     document.getElementById('profAgeInput').value = cached.age || "";
@@ -673,7 +940,7 @@ async function saveUserProfileAndMemory() {
         bio: document.getElementById('profBioInput').value.trim(),
         memory_notes: document.getElementById('profMemoryInput').value.trim()
     };
-    safeSetItem(`kiza_mem_vault_${currentDBUser}`, JSON.stringify(payload));
+    safeSetItem(`kiza_mem_vault_${getAccountScopeKey()}`, JSON.stringify(payload));
     try {
         const data = await (await fetch(`${SERVER_URL}/api/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
         closeProfileMemoryModal();
@@ -775,9 +1042,8 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF PART 4A — PASTE PART 4B DIRECTLY BELOW THIS LINE ===
-// ==========================================================
-// 6. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
+// === END OF PART 3 (app.js TOP HALF) — PASTE PART 4 DIRECTLY BELOW THIS LINE ===// ==========================================================
+// 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
 function getNotifStorageKey(dbUser = currentDBUser) { return `kiza_notifs_v2_${(dbUser && dbUser !== "undefined") ? dbUser : resolveDBUser(currentUser)}`; }
 function getSeenServerIdsKey(dbUser = currentDBUser) { return `kiza_seen_srv_notifs_${(dbUser && dbUser !== "undefined") ? dbUser : resolveDBUser(currentUser)}`; }
@@ -1080,14 +1346,15 @@ async function openLogsModal() {
     document.getElementById('logsModal').style.display = "flex";
     const adminControls = document.getElementById('archiveAdminControls'), opSelect = document.getElementById('logOperativeSelect');
     document.getElementById('logSearchInput').value = "";
-    selectedLogTarget = currentDBUser;
-    if (currentRankNum <= 4) { adminControls.style.display = "flex"; await fetchOperativesList(); renderArchiveOperativesDropdown(""); opSelect.value = currentDBUser; }
+    selectedLogTarget = getAccountScopeKey();
+    if (currentRankNum <= 4) { adminControls.style.display = "flex"; await fetchOperativesList(); renderArchiveOperativesDropdown(""); opSelect.value = selectedLogTarget; }
     else adminControls.style.display = "none";
     fetchLogSessions();
 }
 function renderArchiveOperativesDropdown(f) {
     const sel = document.getElementById('logOperativeSelect'), q = (f || "").toLowerCase().trim(); sel.innerHTML = '';
-    [{ display: `${cleanDisplayNameOnly(currentUser)} (You)`, username: currentDBUser }, ...cachedOperatives.filter(u => u.username.toLowerCase() !== currentDBUser.toLowerCase())]
+    const me = getAccountScopeKey();
+    [{ display: `${cleanDisplayNameOnly(currentUser)} (You)`, username: me }, ...cachedOperatives.filter(u => u.username.toLowerCase() !== me.toLowerCase())]
         .filter(u => u.display.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
         .forEach(u => { let o = document.createElement('option'); o.value = u.username; o.innerText = u.display; sel.appendChild(o); });
 }
@@ -1132,7 +1399,7 @@ async function deleteSelectedArchiveSessionPermanently() {
 function resumeArchive() { const sid = document.getElementById('logSessionSelect').value; if (!sid) return; closeLogsModal(); loadSessionDirectlyFromSidebar(sid); }
 
 // ==========================================================
-// 7. WEBSOCKET, GUARANTEED BROADCASTS & SAVED WHITEBOARD CARD
+// 8. WEBSOCKET, BROADCASTS & SAVED WHITEBOARD CARD
 // ==========================================================
 async function syncNotificationsFromServer(showToastForLatest = false) {
     if (!currentUser || currentUser === "Guest" || !currentSessionSig) return;
@@ -1187,6 +1454,7 @@ function handleServerStatusPayload(data) {
 
 function initWebSocket() {
     if (currentUser === "Guest" || !currentSessionSig) return;
+    ensureAccountIsolation();
     syncNotificationsFromServer(true);
     if (ws) { try { ws.onclose = null; ws.close(); } catch (e) {} }
     try {
@@ -1221,7 +1489,7 @@ function checkAndRenderLiveCallMinutes() {
             if (wbObj && wbObj.image) {
                 const wbCard = document.createElement('div');
                 wbCard.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:16px; padding:12px; margin-top:6px; white-space:normal;";
-                wbCard.innerHTML = `<div style="font-weight:800; font-size:12.5px; color:var(--accent-primary); margin-bottom:8px;">🎨 Saved Whiteboard (${escapeHtml(wbObj.timestamp || '')})</div><img src="${wbObj.image}" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; background:#090f1d; margin-bottom:8px;"><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(wbObj.note || '')}</div>`;
+                wbCard.innerHTML = `<div style="font-weight:800; font-size:12.5px; color:var(--accent-primary); margin-bottom:8px;">🎨 Whiteboard (${escapeHtml(wbObj.timestamp || '')})</div><img src="${wbObj.image}" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; background:#090f1d; margin-bottom:8px;"><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(wbObj.note || '')}</div>`;
                 logBox.appendChild(wbCard);
             }
         }
@@ -1233,7 +1501,7 @@ function checkAndRenderLiveCallMinutes() {
         localStorage.removeItem('kiza_last_call_minutes');
         const minObj = JSON.parse(raw);
         if (!minObj) return;
-        const topicsHtml = minObj.topics?.length ? minObj.topics.map(t => `<div style="font-size:12px;">• ${escapeHtml(t)}</div>`).join('') : `<div style="font-size:12px; color:var(--text-muted);">• Voice & vision session</div>`;
+        const topicsHtml = minObj.topics?.length ? minObj.topics.map(t => `<div style="font-size:12px;">• ${escapeHtml(t)}</div>`).join('') : `<div style="font-size:12px; color:var(--text-muted);">• Voice &amp; vision session</div>`;
         const decHtml = minObj.decisions?.length ? minObj.decisions.map(d => `<div style="font-size:12px;">✓ ${escapeHtml(d)}</div>`).join('') : `<div style="font-size:12px; color:var(--text-muted);">✓ Completed</div>`;
         const card = document.createElement('div'); card.className = "call-minutes-card";
         card.innerHTML = `<div style="font-weight:800; font-size:13px; color:var(--success); margin-bottom:8px;">📞 LIVE CALL MINUTES • Duration: ${escapeHtml(minObj.duration || '00:00')} (${escapeHtml(minObj.timestamp || '')})</div><div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px,1fr)); gap:10px;"><div><b style="font-size:10.5px; color:var(--accent-primary);">TOPICS</b>${topicsHtml}</div><div><b style="font-size:10.5px; color:var(--success);">SUMMARY</b>${decHtml}</div></div>`;
@@ -1242,7 +1510,7 @@ function checkAndRenderLiveCallMinutes() {
 }
 
 // ==========================================================
-// 8. CHAT FEED, ZERO-TRUST CONFIRMATIONS & UNLIMITED MEDIA STREAMER
+// 9. CONCURRENT MULTI-CHAT STREAMER & ZERO-TRUST GUARD
 // ==========================================================
 const SLASH_COMMANDS_CATALOG = [
     { cmd: "/help", desc: "Open Official Guide PDF & manifest", maxRank: 5 },
@@ -1296,7 +1564,7 @@ function appendMessageActionBar(msgEl, cleanText, origPrompt = "") {
 
     if (origPrompt) {
         const rBtn = document.createElement('button'); rBtn.type = "button"; rBtn.className = "msg-action-btn"; rBtn.innerText = "🔄 Regenerate";
-        rBtn.onclick = () => { if (!isChatActive) { document.getElementById('textInput').value = origPrompt; submitCommand(); } };
+        rBtn.onclick = () => { if (!isSessionJobRunning(currentSessionId)) { document.getElementById('textInput').value = origPrompt; submitCommand(); } };
         bar.appendChild(rBtn);
     }
 
@@ -1312,14 +1580,15 @@ function appendMessageActionBar(msgEl, cleanText, origPrompt = "") {
     msgEl.appendChild(bar);
 }
 
-function renderZeroTrustConfirmationCard(pendingCmd) {
-    const logBox = document.getElementById('actionLog');
+function renderZeroTrustConfirmationCard(pendingCmd, targetSessionId = null) {
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--warning); border-radius:14px; padding:12px; margin-top:6px; white-space:normal;";
     card.innerHTML = `
         <div style="font-size:12px; font-weight:700; color:var(--warning); margin-bottom:8px;">🛡️ Zero-Trust Action Guard: Confirm execution of <code>${escapeHtml(pendingCmd)}</code></div>
         <div style="display:flex; gap:8px;">
-            <button type="button" class="send-btn" style="background:var(--danger); color:#fff; padding:6px 14px; font-size:11.5px;">✓ Confirm & Execute</button>
+            <button type="button" class="send-btn" style="background:var(--danger); color:#fff; padding:6px 14px; font-size:11.5px;">✓ Confirm &amp; Execute</button>
             <button type="button" class="chip-btn" style="width:auto; padding:6px 12px; font-size:11.5px;">✕ Cancel</button>
         </div>
     `;
@@ -1333,11 +1602,12 @@ function renderZeroTrustConfirmationCard(pendingCmd) {
         card.innerHTML = `<span style="font-size:11.5px; color:var(--text-muted);">Cancelled <code>${escapeHtml(pendingCmd)}</code>.</span>`;
     };
     logBox.appendChild(card);
-    logBox.scrollTop = logBox.scrollHeight;
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
-function logAction(message) {
-    const logBox = document.getElementById('actionLog');
+function logAction(message, targetSessionId = null) {
+    const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
+    if (!logBox) return;
     const div = document.createElement('div');
     const cleanText = stripSlashesFromText(message);
     const m = cleanText.match(/^\[([^\]]+)\]:\s*([\s\S]*)$/);
@@ -1351,7 +1621,7 @@ function logAction(message) {
         if (m[1].toUpperCase().startsWith("KIZA")) appendMessageActionBar(div, m[2], lastUserPromptSent);
     } else { div.innerText = `> ${cleanText}`; }
     logBox.appendChild(div);
-    logBox.scrollTop = logBox.scrollHeight;
+    if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
 function setSendButtonToStopMode(isProcessing) {
@@ -1359,14 +1629,24 @@ function setSendButtonToStopMode(isProcessing) {
     btn.classList.toggle('stop-mode', isProcessing);
     btn.innerHTML = isProcessing ? "⏹ Stop" : "Send";
 }
-function handleSendOrStop() { if (isChatActive) stopActiveKizaResponse(); else submitCommand(); }
-function stopActiveKizaResponse() {
-    if (activeChatAbortController) { try { activeChatAbortController.abort(); } catch (e) {} activeChatAbortController = null; }
-    if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch (e) {} }
-    if (window.speechSynthesis) try { window.speechSynthesis.cancel(); } catch (e) {}
-    isKizaSpeaking = false; isChatActive = false; setSendButtonToStopMode(false);
-    document.getElementById('orb')?.classList.remove('processing');
-    document.getElementById('uiStatus').innerText = `${cleanDisplayNameOnly(currentUser)} • Rank ${currentRankNum}`;
+function handleSendOrStop() {
+    if (isSessionJobRunning(currentSessionId)) stopActiveKizaResponse(currentSessionId);
+    else submitCommand();
+}
+function stopActiveKizaResponse(targetSessionId = currentSessionId) {
+    const scopedKey = makeScopedSessionKey(targetSessionId);
+    const job = activeSessionJobs.get(scopedKey);
+    if (job?.abortController) {
+        try { job.abortController.abort(); } catch (e) {}
+    }
+    activeSessionJobs.delete(scopedKey);
+    if (targetSessionId === currentSessionId) {
+        if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch (e) {} }
+        if (window.speechSynthesis) try { window.speechSynthesis.cancel(); } catch (e) {}
+        isKizaSpeaking = false;
+    }
+    syncComposerJobStateUI();
+    refreshSidebarChatSessions();
 }
 
 function launchLiveCallMode() {
@@ -1416,13 +1696,20 @@ function executeAIActionTags(r) {
 
 async function submitCommand(opts = {}) {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
+    ensureAccountIsolation();
+
+    const jobSessionId = currentSessionId;
+    const jobAcctKey = getAccountScopeKey();
+    const jobScopedKey = makeScopedSessionKey(jobSessionId, jobAcctKey);
+    const jobTokenSnap = currentSessionSig;
+
     const inputField = document.getElementById('textInput');
     let rawText = inputField.value.trim();
     const autoBox = document.getElementById('slashAutocomplete');
     if (autoBox) autoBox.style.display = "none";
 
     if (!rawText && (attachedImageBase64 || attachedImageExtractedContext)) rawText = "Analyze and summarize this attached file.";
-    if (!rawText || isChatActive) return;
+    if (!rawText || activeSessionJobs.has(jobScopedKey)) return;
 
     if ((rawText.toLowerCase() === "/purge" || rawText.toLowerCase().startsWith("/purge ")) && !rawText.includes("|") && !/\d{4,8}$/.test(rawText.trim())) {
         const possibleTarget = rawText.slice(6).trim();
@@ -1456,13 +1743,13 @@ async function submitCommand(opts = {}) {
     if (currentAttachedImg || currentAttachedContext) {
         lastAttachedFileTopic = (currentAttachedName || "Document").replace(/\.[a-z0-9]+$/i, '');
         if (currentAttachedContext) lastUploadedDocumentContext = currentAttachedContext;
-        logAction(`[${cleanSpeaker}]: [📎 ${currentAttachedName}] ${displayUserCmd}`);
+        logAction(`[${cleanSpeaker}]: [📎 ${currentAttachedName}] ${displayUserCmd}`, jobSessionId);
         if (currentAttachedContext && !text.startsWith("/")) {
             text = `${text}\n\n${currentAttachedContext}\n[FORMAT INSTRUCTION: Preserve the exact page-by-page / section structure of this attached document!]`;
         }
         clearImageAttachment();
     } else {
-        logAction(`[${cleanSpeaker}]: ${displayUserCmd}`);
+        logAction(`[${cleanSpeaker}]: ${displayUserCmd}`, jobSessionId);
         if (lastUploadedDocumentContext && /(this pdf|this doc|this word|this excel|attached|same format|edit page)/i.test(rawText)) {
             text = `${text}\n\n${lastUploadedDocumentContext}\n[FORMAT INSTRUCTION: Copy and preserve the exact format of the uploaded document!]`;
         } else if (!studioDraftCtx && lastCompiledFileCache && !text.startsWith("/") && /\b(revise|change\s+format|change\s+background|change\s+theme|edit\s+page|update\s+it|make\s+it\s+\d+\s+pages|movie\s*theat)/i.test(rawText)) {
@@ -1477,12 +1764,15 @@ async function submitCommand(opts = {}) {
         text += `\n\n[LIVE USER GPS & REAL-TIME WEATHER TELEMETRY: (${cachedLat.toFixed(4)}, ${cachedLon.toFixed(4)}) | Location = ${cachedClientCityName || 'Current GPS'} | Weather = ${cachedClientWeatherSummary || 'Clear'}]`;
     }
 
-    isChatActive = true;
-    activeChatAbortController = new AbortController();
-    setSendButtonToStopMode(true);
-    document.getElementById('uiStatus').innerText = "Thinking...";
-    const orbEl = document.getElementById('orb');
-    orbEl.classList.add('processing');
+    const jobAbort = new AbortController();
+    activeSessionJobs.set(jobScopedKey, {
+        abortController: jobAbort,
+        statusText: "Thinking...",
+        startedAt: Date.now(),
+        titleHint: displayUserCmd.slice(0, 26)
+    });
+    syncComposerJobStateUI();
+    refreshSidebarChatSessions();
 
     let selectedPersona = document.getElementById('personaSelect').value || "helpful";
     let finalVisionFrame = currentAttachedImg;
@@ -1494,13 +1784,22 @@ async function submitCommand(opts = {}) {
         } catch (e) {}
     }
 
-    const logBox = document.getElementById('actionLog');
+    const getLiveJobContainer = () => {
+        if (getAccountScopeKey() !== jobAcctKey) return getOrCreateSessionDomBucket(jobSessionId, jobAcctKey);
+        return resolveTargetFeedContainer(jobSessionId).container;
+    };
+    const isViewingThisJob = () => (getAccountScopeKey() === jobAcctKey && currentSessionId === jobSessionId);
+
     const streamEntry = document.createElement('div');
     streamEntry.className = "streaming-cursor";
     const kizaBold = document.createElement('b'); kizaBold.style.color = "var(--accent-primary)"; kizaBold.textContent = "[KIZA]: ";
     const kizaSpan = document.createElement('span');
     streamEntry.textContent = "> "; streamEntry.appendChild(kizaBold); streamEntry.appendChild(kizaSpan);
-    logBox.appendChild(streamEntry); logBox.scrollTop = logBox.scrollHeight;
+    const startBox = getLiveJobContainer();
+    if (startBox) {
+        startBox.appendChild(streamEntry);
+        if (isViewingThisJob()) startBox.scrollTop = startBox.scrollHeight;
+    }
 
     let accumulatedText = "", isStreamError = false, renderedPlanner = false, playedAudioFromStream = false;
     let serverGeneratedImgB64 = null, serverGeneratedImgPrompt = "";
@@ -1512,7 +1811,7 @@ async function submitCommand(opts = {}) {
         image_base64: finalVisionFrame,
         is_attached_image: Boolean(finalVisionFrame),
         personality: selectedPersona,
-        session_id: currentSessionId,
+        session_id: jobSessionId,
         human_confirmed: Boolean(opts.humanConfirmed),
         studio_context: studioDraftCtx,
         continuity_type: continuityPayload.continuity_type || null,
@@ -1525,10 +1824,15 @@ async function submitCommand(opts = {}) {
         client_country_name: cachedClientCountryName || null
     };
 
+    const reqHeaders = { "Content-Type": "application/json" };
+    if (jobTokenSnap) reqHeaders["X-KIZA-Token"] = jobTokenSnap;
+
     try {
         let response = await fetch(`${SERVER_URL}/api/chat/stream`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(reqPayload), signal: activeChatAbortController.signal
+            method: "POST",
+            headers: reqHeaders,
+            body: JSON.stringify(reqPayload),
+            signal: jobAbort.signal
         });
 
         const ctype = (response.headers.get("content-type") || "").toLowerCase();
@@ -1544,7 +1848,7 @@ async function submitCommand(opts = {}) {
                 serverGeneratedVidFrames = jsonData.generated_video_frames;
                 serverGeneratedVidPrompt = jsonData.generated_video_prompt || rawText;
             }
-            if (jsonData.ip_banned) {
+            if (jsonData.ip_banned && getAccountScopeKey() === jobAcctKey) {
                 kizaSpan.textContent = accumulatedText;
                 setTimeout(() => forceLogout(), 2500);
             }
@@ -1562,22 +1866,28 @@ async function submitCommand(opts = {}) {
                     if (!trimmed.startsWith("data:")) continue;
                     try {
                         const payload = JSON.parse(trimmed.replace(/^data:\s*/, ""));
-                        if (payload.type === "web_search" && payload.query) { renderWebSearchBadgeInFeed(payload.query); logBox.appendChild(streamEntry); }
-                        else if (payload.type === "plan" && Array.isArray(payload.steps)) { renderedPlanner = true; renderTaskPlannerQueueInFeed(payload.steps); logBox.appendChild(streamEntry); }
-                        else if (payload.type === "media_image" && payload.image_base64) {
+                        if (payload.type === "web_search" && payload.query && getAccountScopeKey() === jobAcctKey) {
+                            renderWebSearchBadgeInFeed(payload.query, jobSessionId);
+                            getLiveJobContainer()?.appendChild(streamEntry);
+                        } else if (payload.type === "plan" && Array.isArray(payload.steps) && getAccountScopeKey() === jobAcctKey) {
+                            renderedPlanner = true;
+                            renderTaskPlannerQueueInFeed(payload.steps, jobSessionId);
+                            getLiveJobContainer()?.appendChild(streamEntry);
+                        } else if (payload.type === "media_image" && payload.image_base64) {
                             serverGeneratedImgB64 = payload.image_base64;
                             serverGeneratedImgPrompt = payload.prompt || rawText;
-                        }
-                        else if (payload.type === "media_video" && Array.isArray(payload.frames)) {
+                        } else if (payload.type === "media_video" && Array.isArray(payload.frames)) {
                             serverGeneratedVidFrames = payload.frames;
                             serverGeneratedVidPrompt = payload.prompt || rawText;
-                        }
-                        else if (payload.type === "token") {
+                        } else if (payload.type === "token") {
                             if (payload.is_error) isStreamError = true;
                             accumulatedText += payload.text;
                             kizaSpan.textContent = extractFriendlyAssistantMessage(accumulatedText);
-                            logBox.scrollTop = logBox.scrollHeight;
-                        } else if (payload.type === "audio" && payload.audio_base64) {
+                            if (isViewingThisJob()) {
+                                const box = document.getElementById('actionLog');
+                                if (box) box.scrollTop = box.scrollHeight;
+                            }
+                        } else if (payload.type === "audio" && payload.audio_base64 && isViewingThisJob()) {
                             playedAudioFromStream = true;
                             playKizaAudio(payload.audio_base64, extractFriendlyAssistantMessage(accumulatedText));
                         }
@@ -1587,12 +1897,12 @@ async function submitCommand(opts = {}) {
         }
 
         if (!stripSlashesFromText(accumulatedText).trim()) {
-            let syncRes = await fetch(`${SERVER_URL}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(reqPayload), signal: activeChatAbortController.signal });
+            let syncRes = await fetch(`${SERVER_URL}/api/chat`, { method: "POST", headers: reqHeaders, body: JSON.stringify(reqPayload), signal: jobAbort.signal });
             if (syncRes.ok) {
                 let syncData = await syncRes.json();
                 accumulatedText = syncData.reply || ""; isStreamError = Boolean(syncData.is_error);
-                if (syncData.web_query) renderWebSearchBadgeInFeed(syncData.web_query);
-                if (syncData.plan_steps?.length && !renderedPlanner) renderTaskPlannerQueueInFeed(syncData.plan_steps);
+                if (syncData.web_query && getAccountScopeKey() === jobAcctKey) renderWebSearchBadgeInFeed(syncData.web_query, jobSessionId);
+                if (syncData.plan_steps?.length && !renderedPlanner && getAccountScopeKey() === jobAcctKey) renderTaskPlannerQueueInFeed(syncData.plan_steps, jobSessionId);
                 if (syncData.generated_image_base64) {
                     serverGeneratedImgB64 = syncData.generated_image_base64;
                     serverGeneratedImgPrompt = syncData.generated_image_prompt || rawText;
@@ -1601,97 +1911,107 @@ async function submitCommand(opts = {}) {
                     serverGeneratedVidFrames = syncData.generated_video_frames;
                     serverGeneratedVidPrompt = syncData.generated_video_prompt || rawText;
                 }
-                if (syncData.audio_base64) { playedAudioFromStream = true; playKizaAudio(syncData.audio_base64, extractFriendlyAssistantMessage(accumulatedText)); }
+                if (syncData.audio_base64 && isViewingThisJob()) { playedAudioFromStream = true; playKizaAudio(syncData.audio_base64, extractFriendlyAssistantMessage(accumulatedText)); }
             }
         }
 
         streamEntry.classList.remove("streaming-cursor");
-        orbEl.classList.remove('processing');
-        document.getElementById('uiStatus').innerText = `${cleanDisplayNameOnly(currentUser)} • Rank ${currentRankNum}`;
-        isChatActive = false; activeChatAbortController = null; setSendButtonToStopMode(false);
+        activeSessionJobs.delete(jobScopedKey);
+        syncComposerJobStateUI();
         refreshSidebarChatSessions();
 
-        if (accumulatedText.includes("[PURGE_PIN_REQUIRED]")) openPurgeModal();
+        const sameAccount = (getAccountScopeKey() === jobAcctKey);
+        const viewingNow = isViewingThisJob();
 
-        const ztMatch = accumulatedText.match(/\[ZERO_TRUST_CONFIRM:([^\]]+)\]/);
-        if (ztMatch) renderZeroTrustConfirmationCard(ztMatch[1].trim());
+        if (sameAccount) {
+            if (accumulatedText.includes("[PURGE_PIN_REQUIRED]") && viewingNow) openPurgeModal();
 
-        const imgGenMatch = accumulatedText.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
-        const vidGenMatch = accumulatedText.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
-        const isContinuityEdit = /\[CONTINUITY_EDIT\]/i.test(accumulatedText);
-        const refEditImg = isContinuityEdit ? (currentAttachedImg || (typeof kizaContinuityState !== "undefined" ? kizaContinuityState.imageBase64 : null) || null) : null;
+            const ztMatch = accumulatedText.match(/\[ZERO_TRUST_CONFIRM:([^\]]+)\]/);
+            if (ztMatch) renderZeroTrustConfirmationCard(ztMatch[1].trim(), jobSessionId);
 
-        if ((serverGeneratedImgB64 || imgGenMatch) && typeof generateAndRenderFreeImageCard === "function") {
-            await generateAndRenderFreeImageCard(serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText), serverGeneratedImgB64, refEditImg, false);
-        }
-        if ((serverGeneratedVidFrames || vidGenMatch) && typeof generateAndRenderFreeVideoCard === "function") {
-            await generateAndRenderFreeVideoCard(serverGeneratedVidPrompt || (vidGenMatch ? vidGenMatch[1].trim() : rawText), serverGeneratedVidFrames, false);
-        }
+            const imgGenMatch = accumulatedText.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
+            const vidGenMatch = accumulatedText.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
+            const isContinuityEdit = /\[CONTINUITY_EDIT\]/i.test(accumulatedText);
+            const refEditImg = isContinuityEdit ? (currentAttachedImg || (typeof kizaContinuityState !== "undefined" ? kizaContinuityState.imageBase64 : null) || null) : null;
 
-        if (accumulatedText.includes("[GENERATE_FILE:")) {
-            const fm = accumulatedText.match(/\[GENERATE_FILE:([^:]+):([^:\]]+)(?::([^\]]+))?\]/);
-            const fileExt = fm ? fm[1] : (clientFileIntent ? clientFileIntent.ext : "pdf");
-            const fileTopic = fm ? fm[2] : (clientFileIntent ? clientFileIntent.topic : "Report");
-            const fileTheme = (fm && fm[3]) ? fm[3].toLowerCase().replace(/\s+/g, '_') : (clientFileIntent ? clientFileIntent.styleTheme : "cyber_dark");
-            const layoutToUse = (fileTheme === "movie_theater" || clientFileIntent?.layoutFormat === "movie_theater") ? "movie_theater" : (clientFileIntent?.layoutFormat || "infographic");
-            await prepareAndPreviewUniversalFile(fileExt, fileTopic, accumulatedText, currentAttachedImg, fileTheme, layoutToUse);
-        } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64 && !serverGeneratedVidFrames) {
-            await prepareAndPreviewUniversalFile(clientFileIntent.ext, clientFileIntent.topic, accumulatedText, currentAttachedImg, clientFileIntent.styleTheme, clientFileIntent.layoutFormat);
-        } else if (studioDraftCtx && lastCompiledFileCache && document.getElementById('filePreviewModal')?.style.display === 'flex' && !isStreamError) {
-            lastCompiledFileCache.rawContent = accumulatedText;
-            const themeMatch = rawText.match(/\b(movie\s*theat|black|light|blue|purple|green|red|gold)\b/i);
-            if (themeMatch) {
-                const mapT = { movie: "movie_theater", black: "black", light: "light", blue: "blue", purple: "purple", green: "green", red: "red", gold: "gold" };
-                const k = Object.keys(mapT).find(x => themeMatch[0].toLowerCase().includes(x));
-                if (k) lastCompiledFileCache.styleTheme = mapT[k];
+            if ((serverGeneratedImgB64 || imgGenMatch) && typeof generateAndRenderFreeImageCard === "function") {
+                await generateAndRenderFreeImageCard(serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText), serverGeneratedImgB64, refEditImg, false, jobSessionId);
             }
-            openFilePreviewModal();
-        }
-
-        if (/```mermaid/i.test(accumulatedText)) await extractAndRenderMermaidBlocks(accumulatedText);
-        if (accumulatedText.includes("[CHART_DATA]")) extractAndRenderChartBlocks(accumulatedText);
-        if (accumulatedText.includes("```")) {
-            extractAndRenderCodeBlocks(accumulatedText);
-            if (studioDraftCtx && document.getElementById('codeSandboxModal')?.style.display === 'flex' && generatedCodeSnippetsStore.length > 0) {
-                openCodeSandboxByIndex(generatedCodeSnippetsStore.length - 1);
+            if ((serverGeneratedVidFrames || vidGenMatch) && typeof generateAndRenderFreeVideoCard === "function") {
+                await generateAndRenderFreeVideoCard(serverGeneratedVidPrompt || (vidGenMatch ? vidGenMatch[1].trim() : rawText), serverGeneratedVidFrames, false, jobSessionId);
             }
-        }
-        if (accumulatedText.includes("[QUIZ_DATA]")) extractAndRenderInteractiveQuiz(accumulatedText);
 
-        executeAIActionTags(accumulatedText);
+            if (accumulatedText.includes("[GENERATE_FILE:")) {
+                const fm = accumulatedText.match(/\[GENERATE_FILE:([^:]+):([^:\]]+)(?::([^\]]+))?\]/);
+                const fileExt = fm ? fm[1] : (clientFileIntent ? clientFileIntent.ext : "pdf");
+                const fileTopic = fm ? fm[2] : (clientFileIntent ? clientFileIntent.topic : "Report");
+                const fileTheme = (fm && fm[3]) ? fm[3].toLowerCase().replace(/\s+/g, '_') : (clientFileIntent ? clientFileIntent.styleTheme : "cyber_dark");
+                const layoutToUse = (fileTheme === "movie_theater" || clientFileIntent?.layoutFormat === "movie_theater") ? "movie_theater" : (clientFileIntent?.layoutFormat || "infographic");
+                await prepareAndPreviewUniversalFile(fileExt, fileTopic, accumulatedText, currentAttachedImg, fileTheme, layoutToUse, jobSessionId);
+            } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64 && !serverGeneratedVidFrames) {
+                await prepareAndPreviewUniversalFile(clientFileIntent.ext, clientFileIntent.topic, accumulatedText, currentAttachedImg, clientFileIntent.styleTheme, clientFileIntent.layoutFormat, jobSessionId);
+            } else if (studioDraftCtx && viewingNow && lastCompiledFileCache && document.getElementById('filePreviewModal')?.style.display === 'flex' && !isStreamError) {
+                lastCompiledFileCache.rawContent = accumulatedText;
+                const themeMatch = rawText.match(/\b(movie\s*theat|black|light|blue|purple|green|red|gold)\b/i);
+                if (themeMatch) {
+                    const mapT = { movie: "movie_theater", black: "black", light: "light", blue: "blue", purple: "purple", green: "green", red: "red", gold: "gold" };
+                    const k = Object.keys(mapT).find(x => themeMatch[0].toLowerCase().includes(x));
+                    if (k) lastCompiledFileCache.styleTheme = mapT[k];
+                }
+                openFilePreviewModal();
+            }
+
+            if (/```mermaid/i.test(accumulatedText)) await extractAndRenderMermaidBlocks(accumulatedText, jobSessionId);
+            if (accumulatedText.includes("[CHART_DATA]")) extractAndRenderChartBlocks(accumulatedText, jobSessionId);
+            if (accumulatedText.includes("```")) {
+                extractAndRenderCodeBlocks(accumulatedText, jobSessionId);
+                if (studioDraftCtx && viewingNow && document.getElementById('codeSandboxModal')?.style.display === 'flex' && generatedCodeSnippetsStore.length > 0) {
+                    openCodeSandboxByIndex(generatedCodeSnippetsStore.length - 1);
+                }
+            }
+            if (accumulatedText.includes("[QUIZ_DATA]")) extractAndRenderInteractiveQuiz(accumulatedText, jobSessionId);
+
+            if (viewingNow) executeAIActionTags(accumulatedText);
+        }
+
         let finalCleaned = extractFriendlyAssistantMessage(accumulatedText).replace(/\[PURGE_PIN_REQUIRED\]\s*/g, '') || "Done!";
         kizaSpan.textContent = finalCleaned;
         renderMathInElementSafe(kizaSpan);
         appendMessageActionBar(streamEntry, finalCleaned, rawText);
-        logBox.scrollTop = logBox.scrollHeight;
 
-        if (accumulatedText.includes("BANNED FOR 15 MINUTES")) {
-            showNotification("15-Minute Auto-Ban", finalCleaned, true, { skipStore: true });
-            setTimeout(() => forceLogout(), 2800);
-            return;
+        if (viewingNow) {
+            const box = document.getElementById('actionLog');
+            if (box) box.scrollTop = box.scrollHeight;
+            if (accumulatedText.includes("BANNED FOR 15 MINUTES")) {
+                showNotification("15-Minute Auto-Ban", finalCleaned, true, { skipStore: true });
+                setTimeout(() => forceLogout(), 2800);
+                return;
+            }
+            if (!playedAudioFromStream && !isStreamError && voiceEnabled) speakMessageDirectly(finalCleaned);
+            if (!isStreamError) playTacticalSFX("complete");
+            else { streamEntry.style.borderLeftColor = "var(--danger)"; showNotification("Alert", finalCleaned, true); }
+        } else if (sameAccount && !isStreamError) {
+            showNotification("Chat Ready", `Finished "${displayUserCmd.slice(0, 34)}" in another chat.`, false, { skipStore: true });
         }
-
-        if (!playedAudioFromStream && !isStreamError && voiceEnabled) speakMessageDirectly(finalCleaned);
-        if (!isStreamError) playTacticalSFX("complete");
-        else { streamEntry.style.borderLeftColor = "var(--danger)"; showNotification("Alert", finalCleaned, true); }
     } catch (error) {
         streamEntry.classList.remove("streaming-cursor");
-        isChatActive = false; activeChatAbortController = null; setSendButtonToStopMode(false);
-        orbEl.classList.remove('processing');
+        activeSessionJobs.delete(jobScopedKey);
+        syncComposerJobStateUI();
+        refreshSidebarChatSessions();
         if (error.name === "AbortError") {
             const stopBadge = document.createElement('div'); stopBadge.innerHTML = `<span class="stopped-tag">🛑 Stopped</span>`;
             streamEntry.appendChild(stopBadge);
-            document.getElementById('uiStatus').innerText = `${cleanDisplayNameOnly(currentUser)} • Rank ${currentRankNum}`;
             return;
         }
         kizaSpan.textContent = `[Error]: ${error.message}`;
-        showNotification("Connection Error", error.message, true, { category: "error" });
-        document.getElementById('uiStatus').innerText = "Offline";
+        if (isViewingThisJob()) {
+            showNotification("Connection Error", error.message, true, { category: "error" });
+        }
     }
 }
 
 // ==========================================================
-// 9. EVENT LISTENERS, DRAG-DROP & STARTUP SESSION CHECK
+// 10. EVENT LISTENERS, DRAG-DROP & STARTUP SESSION CHECK
 // ==========================================================
 window.addEventListener('paste', (e) => {
     if (isPinLocked || currentUser === "Guest") return;
@@ -1718,9 +2038,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     initCamera();
 
     document.getElementById('textInput')?.addEventListener("input", function() { handleSlashAutocomplete(this); });
-    document.getElementById('textInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter" && !isChatActive) submitCommand(); });
+    document.getElementById('textInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter" && !isSessionJobRunning(currentSessionId)) submitCommand(); });
     document.getElementById('authUser')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('authPass')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
+    document.getElementById('authFullName')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
+    document.getElementById('authOtpInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('authPin')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('pinGateInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitPinGate(); });
     document.getElementById('broadcastMsgInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitBroadcastModal(); });
@@ -1742,6 +2064,8 @@ window.addEventListener('DOMContentLoaded', async () => {
                 false, "", null, verified.token_version, verified.session_sig,
                 Boolean(verified.has_face_embedding), Boolean(verified.require_face_on_login)
             );
+            ensureAccountIsolation();
+            syncComposerJobStateUI();
         } else {
             forceLogout();
             if (errBox) { errBox.style.color = "var(--danger)"; errBox.innerText = "Session expired or invalid. Please sign in."; }
