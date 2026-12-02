@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=11.11">
+    <link rel="stylesheet" href="style.css?v=12.0">
 
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
@@ -36,6 +36,12 @@
 <body>
     <div id="offlineBanner">📴 OFFLINE CACHE MODE ACTIVE — Viewing locally cached chats & study notes</div>
     <div id="ambientAudioGlow"></div>
+
+    <!-- HOLD / RIGHT-CLICK SIDEBAR CHAT MENU -->
+    <div id="chatContextMenu" style="display:none; position:fixed; z-index:999; min-width:170px; background:var(--card-bg, #0f172a); border:1.5px solid var(--accent-primary, #38bdf8); border-radius:12px; padding:6px; box-shadow:0 16px 36px rgba(0,0,0,0.45); flex-direction:column; gap:4px;">
+        <button type="button" id="ctxPinChatBtn" class="chip-btn" style="width:100%; justify-content:flex-start; padding:7px 11px; font-size:12px;">📌 Pin Chat</button>
+        <button type="button" id="ctxDeleteChatBtn" class="chip-btn" style="width:100%; justify-content:flex-start; padding:7px 11px; font-size:12px; color:var(--danger); border-color:rgba(239,68,68,0.35);">🗑️ Delete Chat</button>
+    </div>
 
     <div id="dragDropOverlay">
         <div>📥 Drop Image, Video, Handwritten Notes, PDF, Word (.docx), Excel (.xlsx), or Code File</div>
@@ -58,7 +64,7 @@
                 Your profile & memory notes are AES-encrypted at rest in PostgreSQL and applied across every chat session.
             </div>
             <div style="display:grid; grid-template-columns: 2fr 1fr; gap:8px;">
-                <div><label style="font-size:11px; font-weight:600;">📧 Gmail / Email:</label><input type="email" id="profEmailInput" placeholder="yourname@gmail.com"></div>
+                <div><label style="font-size:11px; font-weight:600;">📧 Gmail:</label><input type="email" id="profEmailInput" placeholder="yourname@gmail.com"></div>
                 <div><label style="font-size:11px; font-weight:600;">🎂 Age / Class:</label><input type="text" id="profAgeInput" placeholder="e.g. 14 / Class 9"></div>
             </div>
             <div><label style="font-size:11px; font-weight:600;">👤 About You:</label><input type="text" id="profBioInput" placeholder="Interests, projects, subjects..."></div>
@@ -128,7 +134,7 @@
         </div>
     </div>
 
-    <!-- ISOLATED LIVE CODE SANDBOX (ZERO TOKEN ACCESS + SPLIT VIEW) -->
+    <!-- ISOLATED LIVE CODE SANDBOX -->
     <div id="codeSandboxModal" class="modal-overlay" style="display:none; z-index: 635;">
         <div class="logs-card" style="max-width: 960px; width: 96%;">
             <div class="section-title">
@@ -151,7 +157,7 @@
         </div>
     </div>
 
-    <!-- PRO MULTI-FORMAT STUDIO MODAL (.PDF, NATIVE .DOCX, MULTI-SHEET .XLSX, .PPTX, .CSV + SPLIT VIEW) -->
+    <!-- PRO MULTI-FORMAT STUDIO MODAL -->
     <div id="filePreviewModal" class="modal-overlay" style="display:none; z-index: 620;">
         <div class="logs-card" style="max-width: 940px; width: 96%;">
             <div class="section-title">
@@ -213,7 +219,7 @@
         </div>
     </div>
 
-    <!-- PIN GATE / BACKUP PIN 2FA FALLBACK & IDLE LOCK MODAL -->
+    <!-- PIN GATE MODAL -->
     <div id="pinGateModal" class="modal-overlay" style="display:none; z-index: 650;">
         <div class="auth-card">
             <div class="section-title"><span id="pinGateTitle">🔑 Security Backup PIN</span></div>
@@ -249,7 +255,7 @@
         </div>
     </div>
 
-    <!-- SECURITY THREATS & MODERATION LOGS MODAL -->
+    <!-- SECURITY THREATS MODAL -->
     <div id="threatsModal" class="modal-overlay" style="display:none;">
         <div class="logs-card">
             <div class="section-title">
@@ -329,7 +335,7 @@
             <div id="ownerUpdatePublisher" style="display:none; flex-direction:column; gap:7px; padding:11px; border-radius:12px; background:var(--bg-surface);">
                 <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">Publish New Update</div>
                 <div style="display:flex; gap:7px;">
-                    <input type="text" id="newUpdateVersion" placeholder="v11.11" style="width:100px;">
+                    <input type="text" id="newUpdateVersion" placeholder="v12.0" style="width:100px;">
                     <input type="text" id="newUpdateTitle" placeholder="Headline...">
                 </div>
                 <input type="text" id="newUpdateDesc" placeholder="Details of what changed...">
@@ -339,14 +345,13 @@
         </div>
     </div>
 
-    <!-- CLEAN 4-TAB SETTINGS MODAL WITH MANDATORY 3D FACE 2FA -->
+    <!-- 4-TAB SETTINGS MODAL -->
     <div id="settingsModal" class="modal-overlay" style="display:none;">
         <div class="auth-card" style="max-width:520px; padding:16px; gap:12px;">
             <div class="section-title" style="margin-bottom:0;">
                 <span>⚙️ KIZA Settings</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 10px;" onclick="closeSettings()">✕</button>
             </div>
-
             <div class="auth-tabs" style="gap:4px;">
                 <button type="button" id="setTabGeneral" class="tab-btn active" onclick="switchSettingsTab('general')">🎛️ General</button>
                 <button type="button" id="setTabSecurity" class="tab-btn" onclick="switchSettingsTab('security')">🔐 Security</button>
@@ -372,7 +377,7 @@
             <div id="setPaneSecurity" style="display:none; flex-direction:column; gap:10px;">
                 <div style="background:var(--bg-surface); border:1px solid var(--card-border); border-radius:12px; padding:11px; display:flex; flex-direction:column; gap:8px;">
                     <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">🧬 3D Anti-Spoof Face ID & 2FA</div>
-                    <div style="font-size:11px; color:var(--text-muted);">Enrolling Face ID or changing your Backup PIN automatically signs out all older sessions across other devices.</div>
+                    <div style="font-size:11px; color:var(--text-muted);">Enrolling Face ID or changing your Backup PIN automatically signs out older sessions across other devices.</div>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <button type="button" class="chip-btn" style="padding:8px; border-color:var(--success); color:var(--success);" onclick="updateFaceID()">🧬 Enroll 128-D Face ID</button>
                         <button type="button" class="chip-btn" style="padding:8px;" onclick="closeSettings(); openPinGate('setup');">🔢 Change Backup PIN</button>
@@ -381,7 +386,6 @@
                         <span>🛡️ Require 128-D Face Scan on every login (2FA)</span>
                         <input type="checkbox" id="requireFaceLoginToggle" style="width:18px; height:18px; cursor:pointer; flex-shrink:0;" onchange="toggleRequireFaceOnLogin(this.checked)">
                     </label>
-                    <div id="strictFaceToggleHint" style="font-size:10.5px; color:var(--text-muted);">When ON, both Google and Password logins require a live 3D blink/head-turn scan (with Backup PIN fallback if camera fails).</div>
                 </div>
                 <div style="background:var(--bg-surface); border:1px solid var(--card-border); border-radius:12px; padding:11px; display:flex; flex-direction:column; gap:8px;">
                     <div style="font-size:11.5px; font-weight:700; color:var(--danger);">📲 Emergency Remote Sign-Out</div>
@@ -453,13 +457,13 @@
         </div>
     </div>
 
-    <!-- AUTH MODAL WITH LIVE 3D ANTI-SPOOF FACE SCANNER PREVIEW -->
+    <!-- GMAIL-ONLY AUTH MODAL WITH MANDATORY CLICK CAPTCHA (FOR GOOGLE & GMAIL LOGIN) -->
     <div id="authModal" class="modal-overlay">
-        <div class="auth-card">
+        <div class="auth-card" style="max-height:94vh; overflow-y:auto;">
             <div style="text-align:center; margin-bottom:2px;">
                 <img src="logo.jpg" alt="KIZA Logo" class="kiza-auth-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/><text x=%2260%22 y=%2270%22 font-family=%22Arial%22 font-weight=%22900%22 font-size=%2224%22 text-anchor=%22middle%22 fill=%22%2300f2fe%22>KIZA</text></svg>';">
                 <h2 style="margin:0; font-size:19px;">Welcome to KIZA</h2>
-                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Kinda Intelligent Zippy Assistant • v11.11 Secured</div>
+                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Gmail Verified Access • v12.0</div>
             </div>
 
             <!-- Live 3D Anti-Spoof Face Scan Preview -->
@@ -468,26 +472,43 @@
                 <div id="authFacePromptText" style="font-size:11.5px; font-weight:700; color:#00f2fe; text-align:center;">🧬 Look at the camera and blink or turn your head...</div>
             </div>
 
+            <!-- Step 1: Mandatory Click CAPTCHA (Required for BOTH Google Sign-In & Gmail Login) -->
+            <div id="kizaClickCaptchaSlot"></div>
+
+            <!-- Step 2: Sign in with Google (Locked until Click CAPTCHA is solved) -->
             <div id="g_id_onload" data-client_id="966529845745-0tvmb131iufp9vvkk8df4h7angi4u8p8.apps.googleusercontent.com" data-callback="handleGoogleLogin" data-auto_prompt="false"></div>
-            <div style="display: flex; justify-content: center; width: 100%; margin: 2px 0;">
+            <div id="googleSignInGate" style="position:relative; display:flex; justify-content:center; width:100%; margin:2px 0; border-radius:8px; overflow:hidden;">
                 <div class="g_id_signin" data-type="standard" data-theme="filled_blue" data-size="large" data-width="320"></div>
+                <div id="googleCaptchaLockOverlay" onclick="pulseClickCaptchaPrompt()" style="position:absolute; inset:0; background:rgba(7,19,36,0.78); backdrop-filter:blur(2px); display:flex; align-items:center; justify-content:center; color:#38bdf8; font-size:11.5px; font-weight:700; cursor:pointer; border:1px dashed rgba(56,189,248,0.5); border-radius:8px;">
+                    🔒 Complete Click CAPTCHA above to unlock Google Sign-In
+                </div>
             </div>
-            <div style="text-align:center; font-size:10.5px; color:var(--text-muted); margin: 2px 0;">— or sign in with password / 3D biometrics —</div>
+
+            <div style="text-align:center; font-size:10.5px; color:var(--text-muted); margin: 2px 0;">— or continue with Gmail (@gmail.com) —</div>
             <div class="auth-tabs">
                 <button type="button" id="loginTab" class="tab-btn active" onclick="switchAuthMode('login')">Sign In</button>
                 <button type="button" id="signupTab" class="tab-btn" onclick="switchAuthMode('signup')">Create Account</button>
             </div>
-            <input type="text" id="authUser" placeholder="Username or Full Name..." autocomplete="off">
+
+            <input type="email" id="authUser" placeholder="Gmail address (example@gmail.com)..." autocomplete="email">
             <input type="password" id="authPass" placeholder="Password...">
-            <div id="signupPinContainer" style="display:none; flex-direction:column; gap:4px;">
+
+            <!-- Extra fields shown ONLY on Create Account tab -->
+            <div id="signupPinContainer" style="display:none; flex-direction:column; gap:7px;">
+                <input type="text" id="authFullName" placeholder="Your Full Name (for display)..." autocomplete="name">
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input type="text" id="authOtpInput" placeholder="6-digit Gmail Code..." maxlength="6" inputmode="numeric" autocomplete="one-time-code" style="flex:1; text-align:center; letter-spacing:3px; font-family:'JetBrains Mono', monospace; font-weight:700;">
+                    <button type="button" id="sendOtpBtn" class="chip-btn" style="width:auto; padding:8px 12px; font-size:11.5px; border-color:var(--accent-primary); color:var(--accent-primary); white-space:nowrap;" onclick="sendGmailOtpCode()">📧 Send Code</button>
+                </div>
                 <input type="password" id="authPin" placeholder="Create 4 to 6 digit Backup PIN..." maxlength="6" inputmode="numeric" autocomplete="off">
             </div>
+
             <label style="font-size: 11.5px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-muted);">
                 <input type="checkbox" id="captureFaceCheck" checked> Save profile snapshot on sign-in
             </label>
             <div id="authError" style="color: var(--danger); font-size: 11.5px; min-height: 15px; font-weight:600; text-align:center;"></div>
             <button type="button" id="authSubmitBtn" class="send-btn" style="width:100%; padding:10px;" onclick="performAuth()">Continue</button>
-            <button type="button" id="strictFaceLoginBtn" class="chip-btn" style="border-color:var(--accent-primary); color:var(--accent-primary); padding:9px;" onclick="loginWithStrictFaceID()">🧬 Unlock with 3D Anti-Spoof Face ID</button>
+            <button type="button" id="strictFaceLoginBtn" class="chip-btn" style="border-color:var(--accent-primary); color:var(--accent-primary); padding:9px;" onclick="loginWithStrictFaceID()">🧬 Unlock with 3D Face ID</button>
             <button type="button" class="chip-btn" id="cancelAuthBtn" style="display:none;" onclick="cancelAddIdentity()">Cancel</button>
         </div>
     </div>
@@ -516,7 +537,7 @@
                 <button type="button" style="background:none; border:none; color:var(--accent-primary); font-size:10px; font-weight:700; cursor:pointer; padding:0 5px;" onclick="openLogsModal()">All ↗</button>
             </div>
 
-            <div id="sidebarSessionsList" class="sidebar-history-list"><div style="font-size:11.5px; color:var(--text-muted); padding:8px;">Your recent chats will appear here...</div></div>
+            <div id="sidebarSessionsList" class="sidebar-history-list"><div style="font-size:11.5px; color:var(--text-muted); padding:8px;">Hold or right-click any chat to Pin or Delete</div></div>
             <div id="sidebarPinnedList" class="sidebar-history-list" style="display:none;"><div style="font-size:11.5px; color:var(--text-muted); padding:8px;">Tap 📌 Pin under any KIZA reply to save it here!</div></div>
 
             <div id="masterCmds" class="sidebar-section-card" style="display: none;">
@@ -646,7 +667,7 @@
                     </div>
 
                     <div id="actionLog" class="log-box">
-                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, unlimited zero-popup AI pictures & animated videos, continuity editing & format cloning, working web apps, native Word (.docx), multi-sheet Excel (.xlsx), or Pro PDFs!</div>
+                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, AI pictures & videos, continuity edits, working web apps, Word (.docx), Excel (.xlsx), or Pro PDFs.</div>
                     </div>
                 </div>
             </div>
@@ -700,8 +721,8 @@
         </main>
     </div>
 
-    <script src="auth.js?v=11.11"></script>
-    <script src="studio.js?v=11.11"></script>
-    <script src="app.js?v=11.11"></script>
+    <script src="auth.js?v=12.0"></script>
+    <script src="studio.js?v=12.0"></script>
+    <script src="app.js?v=12.0"></script>
 </body>
 </html>
