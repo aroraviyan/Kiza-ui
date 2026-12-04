@@ -1,15 +1,237 @@
 // ==========================================================
-// KIZA v12.1 — BOOT LOADER, WI-FI DIAGNOSTICS, CONCURRENT MULTI-CHAT & HOLD MENU
+// KIZA v12.2 — PRE-BOOT TURNSTILE GATE, 3-TIER WI-FI BOOT & CONCURRENT MULTI-CHAT
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
 // ==========================================================
-// 0. KIZA STARTUP BOOT SCREEN, WI-FI CHECK & FEATURE PRELOADER
+// 0. STAGE 0 (CLOUDFLARE TURNSTILE) & STAGE 1 (3-TIER WI-FI BOOT LOADER)
 // ==========================================================
+const KIZA_TURNSTILE_SITEKEY = "0x4AAAAAAGf44ty6rwzRXcuA";
+let kizaTurnstileWidgetId = null;
+let kizaTurnstileWatchdog = null;
 let kizaBootRunning = false;
 let kizaBootCompleted = false;
+let kizaHasBootedOnce = false;
+
+function getRawFetchFn() {
+    return (typeof window.__kizaRawFetch === "function") ? window.__kizaRawFetch : window.fetch.bind(window);
+}
+
+function setPreBootStatus(text, color = "#38bdf8") {
+    const el = document.getElementById('preBootStatus');
+    if (el) {
+        el.innerText = text;
+        el.style.color = color;
+    }
+}
+
+function showPreBootError(title, msg) {
+    const box = document.getElementById('preBootWifiError');
+    const tEl = document.getElementById('preBootErrTitle');
+    const mEl = document.getElementById('preBootErrMsg');
+    if (tEl) tEl.innerText = title;
+    if (mEl) mEl.innerText = msg;
+    if (box) box.style.display = "flex";
+}
+
+function hidePreBootError() {
+    const box = document.getElementById('preBootWifiError');
+    if (box) box.style.display = "none";
+}
+
+function clearTurnstileWatchdog() {
+    if (kizaTurnstileWatchdog) {
+        clearTimeout(kizaTurnstileWatchdog);
+        kizaTurnstileWatchdog = null;
+    }
+}
+
+function openPreBootTurnstileGate(reasonText = "Complete human verification to boot KIZA") {
+    const screen = document.getElementById('kizaBootScreen');
+    const prePane = document.getElementById('kizaPreBootPane');
+    const bootPane = document.getElementById('kizaBootLoaderPane');
+    const topStatus = document.getElementById('bootStatusText');
+
+    if (screen) screen.classList.remove('boot-hidden');
+    if (prePane) prePane.style.display = "flex";
+    if (bootPane) bootPane.style.display = "none";
+    if (topStatus) topStatus.innerText = reasonText;
+
+    hidePreBootError();
+    setPreBootStatus("Checking Wi-Fi & loading Cloudflare Turnstile...", "#38bdf8");
+
+    // Silently wake Render backend in the background while user verifies
+    if (navigator.onLine) {
+        getRawFetchFn()(`${SERVER_URL}/health`, { cache: "no-store" }).catch(() => {});
+    }
+
+    mountOrResetPreBootTurnstile();
+}
+
+function retryPreBootTurnstileGate() {
+    hidePreBootError();
+    if (!navigator.onLine) {
+        setPreBootStatus("No Wi-Fi / internet connection detected.", "#f87171");
+        showPreBootError(
+            "📴 Wi-Fi Disconnected",
+            "Your device is currently offline. Reconnect to Wi-Fi or mobile data and tap Retry — or open Offline Cache Mode."
+        );
+        return;
+    }
+    // If the Turnstile script never loaded (e.g. opened offline then reconnected), inject it dynamically
+    if (typeof window.turnstile === "undefined" && !document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')) {
+        const sc = document.createElement('script');
+        sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        sc.async = true;
+        sc.defer = true;
+        document.head.appendChild(sc);
+    }
+    mountOrResetPreBootTurnstile();
+}
+
+function mountOrResetPreBootTurnstile() {
+    clearTurnstileWatchdog();
+    const box = document.getElementById('kizaTurnstileBox');
+    if (!box) return;
+
+    if (!navigator.onLine) {
+        box.innerHTML = `<span style="font-size:12px; color:#f87171;">📴 Wi-Fi offline — cannot load security check</span>`;
+        setPreBootStatus("Wi-Fi is disconnected.", "#f87171");
+        showPreBootError(
+            "📴 Wi-Fi Disconnected",
+            "Turn on Wi-Fi or mobile data and tap Retry, or open Offline Cache Mode to view saved chats."
+        );
+        return;
+    }
+
+    const sitekey = box.getAttribute('data-sitekey') || KIZA_TURNSTILE_SITEKEY;
+
+    const renderWidgetNow = () => {
+        clearTurnstileWatchdog();
+        try {
+            if (kizaTurnstileWidgetId !== null && typeof window.turnstile.remove === "function") {
+                try { window.turnstile.remove(kizaTurnstileWidgetId); } catch (e) {}
+                kizaTurnstileWidgetId = null;
+            }
+            box.innerHTML = "";
+            setPreBootStatus("Waiting for human verification...", "#38bdf8");
+            kizaTurnstileWidgetId = window.turnstile.render(box, {
+                sitekey: sitekey,
+                theme: "dark",
+                appearance: "always",
+                callback: (cfToken) => handlePreBootTurnstileSuccess(cfToken),
+                "expired-callback": () => {
+                    window.__kizaPageGateToken = "";
+                    setPreBootStatus("Verification expired — please verify again.", "#fbbf24");
+                    try { window.turnstile.reset(kizaTurnstileWidgetId); } catch (e) {}
+                },
+                "error-callback": () => {
+                    setPreBootStatus("Verification widget error.", "#f87171");
+                    showPreBootError(
+                        "⚠️ Security Check Interrupted",
+                        "Cloudflare Turnstile couldn't finish verifying. Check your Wi-Fi stability or disable strict ad-blockers, then tap Retry."
+                    );
+                }
+            });
+        } catch (err) {
+            setPreBootStatus("Could not initialize verification widget.", "#f87171");
+            showPreBootError("⚠️ Widget Load Failed", "Please check your Wi-Fi or reload the page.");
+        }
+    };
+
+    if (typeof window.turnstile !== "undefined" && typeof window.turnstile.render === "function") {
+        renderWidgetNow();
+        return;
+    }
+
+    box.innerHTML = `<span style="font-size:12px; color:#38bdf8;"><span class="boot-spinner-dot"></span> Loading Cloudflare Turnstile...</span>`;
+    const startWait = Date.now();
+    const pollTurnstile = () => {
+        if (typeof window.turnstile !== "undefined" && typeof window.turnstile.render === "function") {
+            renderWidgetNow();
+            return;
+        }
+        if (Date.now() - startWait >= 5000) {
+            box.innerHTML = `<span style="font-size:12px; color:#fbbf24;">⚠️ Verification server unreachable</span>`;
+            setPreBootStatus("Security script timed out after 5s.", "#f87171");
+            showPreBootError(
+                "⚠️ Wi-Fi or Ad-Blocker Blocking Verification",
+                "Your Wi-Fi may have no internet access, or a browser ad-blocker / Brave Shields / firewall is blocking challenges.cloudflare.com. Check your Wi-Fi or allow Turnstile, then tap Retry."
+            );
+            return;
+        }
+        kizaTurnstileWatchdog = setTimeout(pollTurnstile, 180);
+    };
+    kizaTurnstileWatchdog = setTimeout(pollTurnstile, 180);
+}
+
+async function handlePreBootTurnstileSuccess(cfToken) {
+    hidePreBootError();
+    setPreBootStatus("✓ Verified! Issuing 60-min IP-bound Page Pass...", "#34d399");
+
+    const postGateVerify = async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 18000);
+        try {
+            const res = await getRawFetchFn()(`${SERVER_URL}/api/gate/verify`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ turnstile_token: cfToken }),
+                signal: ctrl.signal
+            });
+            return await res.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    try {
+        let data = null;
+        try {
+            data = await postGateVerify();
+        } catch (firstErr) {
+            setPreBootStatus("KIZA server waking up — retrying verification...", "#fbbf24");
+            data = await postGateVerify();
+        }
+
+        if (data && data.success && data.page_gate_token) {
+            window.__kizaPageGateToken = data.page_gate_token;
+            setPreBootStatus("✓ Page Pass Active! Launching KIZA...", "#34d399");
+
+            // If KIZA already booted once and user only re-verified after 60-min expiry, return immediately
+            if (kizaHasBootedOnce) {
+                setTimeout(() => dismissKizaBootScreen(), 250);
+                return;
+            }
+
+            // Transition smoothly from Stage 0 -> Stage 1 (Wi-Fi Diagnostics & Boot Loader)
+            const prePane = document.getElementById('kizaPreBootPane');
+            const bootPane = document.getElementById('kizaBootLoaderPane');
+            if (prePane) prePane.style.display = "none";
+            if (bootPane) bootPane.style.display = "flex";
+            await runKizaStartupBootSequence();
+        } else {
+            window.__kizaPageGateToken = "";
+            setPreBootStatus(data?.message || "Verification rejected — please try again.", "#f87171");
+            showPreBootError(
+                "🛡️ Verification Rejected",
+                data?.message || "Cloudflare rejected the token (or TURNSTILE_SECRET_KEY is missing on Render). Tap Retry to verify again."
+            );
+            if (kizaTurnstileWidgetId !== null && typeof window.turnstile !== "undefined") {
+                try { window.turnstile.reset(kizaTurnstileWidgetId); } catch (e) {}
+            }
+        }
+    } catch (e) {
+        window.__kizaPageGateToken = "";
+        setPreBootStatus("Could not reach KIZA server to issue Page Pass.", "#f87171");
+        showPreBootError(
+            "⚠️ Wi-Fi / Server Connection Issue",
+            "Human check passed, but your Wi-Fi could not reach KIZA Brain (Render may still be booting). Tap Retry to reconnect."
+        );
+    }
+}
 
 function setBootStepState(stepId, stateClass, labelText) {
     const row = document.getElementById(stepId);
@@ -42,6 +264,18 @@ function setBootWifiBadge(text, mode = "info") {
     badge.innerText = text;
 }
 
+function setBootWifiAdvice(msg = "") {
+    const el = document.getElementById('bootWifiAdvice');
+    if (!el) return;
+    if (!msg) {
+        el.style.display = "none";
+        el.innerText = "";
+    } else {
+        el.innerText = msg;
+        el.style.display = "block";
+    }
+}
+
 function showBootWifiError(messageStr) {
     const box = document.getElementById('bootErrorBox');
     const msg = document.getElementById('bootErrorMsg');
@@ -50,18 +284,18 @@ function showBootWifiError(messageStr) {
 }
 
 function dismissKizaBootScreen() {
+    clearTurnstileWatchdog();
     const screen = document.getElementById('kizaBootScreen');
     if (screen) screen.classList.add('boot-hidden');
     kizaBootCompleted = true;
 }
 
-async function fetchHealthWithTimeout(timeoutMs = 18000) {
+async function fetchHealthWithTimeout(timeoutMs = 16000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const t0 = performance.now();
     try {
-        const rawFn = (typeof window.__kizaRawFetch === "function") ? window.__kizaRawFetch : fetch;
-        const res = await rawFn(`${SERVER_URL}/health`, { cache: "no-store", signal: ctrl.signal });
+        const res = await getRawFetchFn()(`${SERVER_URL}/health`, { cache: "no-store", signal: ctrl.signal });
         const rttMs = Math.max(10, Math.round(performance.now() - t0));
         if (!res.ok) return { ok: false, rttMs, status: res.status, data: null };
         const data = await res.json().catch(() => null);
@@ -78,77 +312,89 @@ async function runKizaStartupBootSequence() {
     kizaBootRunning = true;
 
     const screen = document.getElementById('kizaBootScreen');
+    const prePane = document.getElementById('kizaPreBootPane');
+    const bootPane = document.getElementById('kizaBootLoaderPane');
     const errBox = document.getElementById('bootErrorBox');
     if (screen) screen.classList.remove('boot-hidden');
+    if (prePane) prePane.style.display = "none";
+    if (bootPane) bootPane.style.display = "flex";
     if (errBox) errBox.style.display = "none";
+    setBootWifiAdvice("");
 
     setBootStepState('bootStepWifi', '', '<span class="boot-spinner-dot"></span>');
     setBootStepState('bootStepServer', '', 'Waiting');
     setBootStepState('bootStepEngines', '', 'Waiting');
     setBootStepState('bootStepSecurity', '', 'Waiting');
-    setBootProgress(12, "Checking Wi-Fi & internet connection...");
-    setBootWifiBadge("📶 Checking Wi-Fi & network quality...", "info");
+    setBootProgress(14, "Running 3-tier Wi-Fi & network diagnostics...");
+    setBootWifiBadge("📶 Checking Wi-Fi signal & speed...", "info");
 
-    // Step 1: Wi-Fi & Browser Network Diagnostics
+    // Step 1: Browser Network API Check
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
     const effType = conn?.effectiveType ? String(conn.effectiveType).toUpperCase() : "";
-    const downlinkMbps = typeof conn?.downlink === "number" && conn.downlink > 0 ? conn.downlink : null;
-    const estRtt = typeof conn?.rtt === "number" && conn.rtt > 0 ? conn.rtt : null;
-    const isSlowLink = (effType === "SLOW-2G" || effType === "2G" || (downlinkMbps !== null && downlinkMbps < 1.0) || (estRtt !== null && estRtt > 900));
+    const downlinkMbps = (typeof conn?.downlink === "number" && conn.downlink > 0) ? conn.downlink : null;
+    const estRtt = (typeof conn?.rtt === "number" && conn.rtt > 0) ? conn.rtt : null;
+    const radioWeak = (effType === "SLOW-2G" || effType === "2G" || effType === "3G" || (downlinkMbps !== null && downlinkMbps < 1.5) || (estRtt !== null && estRtt > 800));
 
     if (!navigator.onLine) {
         setBootStepState('bootStepWifi', 'err', '✕ Offline');
-        setBootWifiBadge("📴 No Wi-Fi / Internet Detected", "err");
+        setBootWifiBadge("🔴 Wi-Fi Down — No Internet Connection", "err");
         setBootProgress(20, "Wi-Fi is disconnected.");
-        showBootWifiError("Your device appears to be offline. Turn on Wi-Fi or mobile data, then tap Retry Connection — or continue in Offline Cache Mode.");
+        showBootWifiError("No Wi-Fi or mobile data detected. Reconnect your internet and tap Retry Connection — or continue in Offline Cache Mode.");
         kizaBootRunning = false;
         return;
     }
 
-    const netMeta = [effType, downlinkMbps ? `${downlinkMbps} Mbps` : ""].filter(Boolean).join(" • ");
-    if (isSlowLink) {
-        setBootStepState('bootStepWifi', 'warn', `⚠️ Slow (${netMeta || 'Weak'})`);
-        setBootWifiBadge(`⚠️ Weak Wi-Fi Detected${netMeta ? ' (' + netMeta + ')' : ''}`, "warn");
-    } else {
-        setBootStepState('bootStepWifi', 'ok', `✓ ${netMeta || 'Connected'}`);
-        setBootWifiBadge(`📶 Wi-Fi Connected${netMeta ? ' • ' + netMeta : ''}`, "info");
-    }
+    // Step 2: 2-Ping Steady Latency & Jitter Probe against KIZA Brain
+    setBootProgress(34, "Probing KIZA Brain latency & packet stability...");
+    setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Probe 1/2');
 
-    // Step 2: Wake & Verify KIZA Brain Server (/health)
-    setBootProgress(38, "Connecting to KIZA Brain & checking latency...");
-    setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Waking');
-
-    let healthRes = await fetchHealthWithTimeout(16000);
-    if (!healthRes.ok && navigator.onLine) {
-        setBootProgress(50, "Server waking from sleep — retrying...");
+    let probe1 = await fetchHealthWithTimeout(16000);
+    let droppedOnce = false;
+    if (!probe1.ok && navigator.onLine) {
+        droppedOnce = true;
+        setBootProgress(46, "Server waking / unstable Wi-Fi — Probe 2/2...");
         setBootStepState('bootStepServer', 'warn', '<span class="boot-spinner-dot"></span> Retry 2/2');
-        healthRes = await fetchHealthWithTimeout(22000);
+        probe1 = await fetchHealthWithTimeout(22000);
     }
 
-    if (!healthRes.ok) {
+    if (!probe1.ok) {
+        setBootStepState('bootStepWifi', 'err', '✕ Blocked / Down');
         setBootStepState('bootStepServer', 'err', '✕ Unreachable');
-        setBootWifiBadge("⚠️ Wi-Fi / Server Connection Issue", "err");
-        setBootProgress(55, "Could not reach KIZA server.");
+        setBootWifiBadge("🔴 Wi-Fi Issue — Cannot Reach KIZA Server", "err");
+        setBootProgress(52, "Connection blocked or server offline.");
         showBootWifiError(
-            "Unable to reach KIZA Brain. Please check if your Wi-Fi has internet access or if the Render server is still booting, then tap Retry Connection."
+            "Your Wi-Fi is connected to a router, but internet packets cannot reach KIZA Brain. Try switching Wi-Fi / mobile data, disabling VPNs, or tapping Retry Connection."
         );
         kizaBootRunning = false;
         return;
     }
 
-    const pingEl = document.getElementById('pingHudPill');
-    if (pingEl) pingEl.innerText = `⚡ ${healthRes.rttMs}ms`;
+    // Second quick ping measures steady latency (after cold start) & Wi-Fi jitter
+    setBootProgress(54, "Measuring Wi-Fi jitter & steady ping...");
+    const probe2 = await fetchHealthWithTimeout(6000);
+    const steadyRtt = probe2.ok ? probe2.rttMs : probe1.rttMs;
+    const jitterMs = probe2.ok ? Math.abs(probe2.rttMs - probe1.rttMs) : 0;
+    if (!probe2.ok) droppedOnce = true;
 
-    if (healthRes.rttMs > 2800 || isSlowLink) {
-        setBootStepState('bootStepServer', 'warn', `⚠️ ${healthRes.rttMs}ms (Slow)`);
-        setBootWifiBadge(`⚠️ High Latency Wi-Fi (${healthRes.rttMs}ms) — May load slowly`, "warn");
+    const netMeta = [effType, downlinkMbps ? `${downlinkMbps} Mbps` : ""].filter(Boolean).join(" • ");
+    const pingEl = document.getElementById('pingHudPill');
+    const isSlowOrUnstable = (steadyRtt >= 450 || radioWeak || droppedOnce || jitterMs > 350);
+
+    if (isSlowOrUnstable) {
+        setBootStepState('bootStepWifi', 'warn', `⚠️ ${steadyRtt}ms${droppedOnce ? ' (Drops)' : ''}`);
+        setBootStepState('bootStepServer', 'ok', `✓ Online (${steadyRtt}ms)`);
+        setBootWifiBadge(`🟡 Slow / Unstable Wi-Fi (${steadyRtt}ms${netMeta ? ' • ' + netMeta : ''})`, "warn");
+        setBootWifiAdvice("⚠️ Slow or unstable Wi-Fi detected — chat will work fine, but HD images, 4-scene videos, and Live Call may take extra time.");
+        if (pingEl) { pingEl.innerText = `⚠️ ${steadyRtt}ms`; pingEl.style.color = "var(--warning)"; }
     } else {
-        setBootStepState('bootStepServer', 'ok', `✓ Online (${healthRes.rttMs}ms)`);
-        setBootWifiBadge(`📶 Wi-Fi Healthy • ${healthRes.rttMs}ms`, "ok");
+        setBootStepState('bootStepWifi', 'ok', `✓ Strong (${steadyRtt}ms${netMeta ? ' • ' + netMeta : ''})`);
+        setBootStepState('bootStepServer', 'ok', `✓ Online (${steadyRtt}ms)`);
+        setBootWifiBadge(`🟢 Strong Wi-Fi (${steadyRtt}ms) — Full HD & Live Call Ready`, "ok");
+        if (pingEl) { pingEl.innerText = `⚡ ${steadyRtt}ms`; pingEl.style.color = "var(--success)"; }
     }
 
     // Step 3: Load Required Client Engines & User Features
-    setBootProgress(72, "Loading Media, Document, Math & Voice engines...");
+    setBootProgress(74, "Loading Media, Document, Math & Voice engines...");
     setBootStepState('bootStepEngines', '', '<span class="boot-spinner-dot"></span>');
     try {
         if (typeof mermaid !== "undefined") mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
@@ -164,8 +410,8 @@ async function runKizaStartupBootSequence() {
         setBootStepState('bootStepEngines', 'warn', '✓ Core Ready');
     }
 
-    // Step 4: Security Gate, Click CAPTCHA & Session Verification
-    setBootProgress(88, "Verifying security gate & session...");
+    // Step 4: Verify Existing HMAC Session (or Leave Clean Login Modal Open)
+    setBootProgress(90, "Syncing account & session...");
     setBootStepState('bootStepSecurity', '', '<span class="boot-spinner-dot"></span>');
 
     const savedUser = localStorage.getItem('kiza_user');
@@ -189,26 +435,25 @@ async function runKizaStartupBootSequence() {
         } else {
             forceLogout();
             const errBoxAuth = document.getElementById('authError');
-            if (errBoxAuth) { errBoxAuth.style.color = "var(--danger)"; errBoxAuth.innerText = "Session expired or invalid. Please sign in."; }
-            if (typeof resetKizaClickCaptcha === "function") await resetKizaClickCaptcha(true);
-            setBootStepState('bootStepSecurity', 'ok', '✓ Gate Ready');
+            if (errBoxAuth) { errBoxAuth.style.color = "var(--danger)"; errBoxAuth.innerText = "Session expired — sign in anytime with Google or Gmail."; }
+            setBootStepState('bootStepSecurity', 'ok', '✓ Login Ready');
         }
     } else {
         if (savedUser) forceLogout();
-        if (typeof resetKizaClickCaptcha === "function") await resetKizaClickCaptcha(true);
-        setBootStepState('bootStepSecurity', 'ok', '✓ CAPTCHA Ready');
+        setBootStepState('bootStepSecurity', 'ok', '✓ Login Ready');
     }
 
-    setBootProgress(100, "All KIZA systems ready!");
+    kizaHasBootedOnce = true;
+    setBootProgress(100, isSlowOrUnstable ? "Ready (Slow Wi-Fi notice active)" : "All KIZA systems ready!");
     kizaBootRunning = false;
-    setTimeout(() => dismissKizaBootScreen(), 380);
+    setTimeout(() => dismissKizaBootScreen(), isSlowOrUnstable ? 1250 : 420);
 }
 
 // ==========================================================
 // 1. CONCURRENT MULTI-CHAT STATE & ACCOUNT ISOLATION
 // ==========================================================
-const sessionDomBuckets = new Map(); // key: `${accountKey}::${sessionId}` -> detached HTMLDivElement
-const activeSessionJobs = new Map(); // key: `${accountKey}::${sessionId}` -> { abortController, statusText, startedAt }
+const sessionDomBuckets = new Map();
+const activeSessionJobs = new Map();
 let lastActiveAccountScope = "";
 let activeContextSessionId = null;
 
@@ -325,7 +570,8 @@ function ensureAccountIsolation() {
     }
     window.addEventListener('online', () => {
         updateOnlineStatus();
-        if (!kizaBootCompleted) runKizaStartupBootSequence();
+        if (!window.__kizaPageGateToken && !kizaBootCompleted) retryPreBootTurnstileGate();
+        else if (!kizaBootCompleted) runKizaStartupBootSequence();
         else if (currentUser && currentUser !== "Guest" && !wsConnected) initWebSocket();
     });
     window.addEventListener('offline', updateOnlineStatus);
@@ -403,9 +649,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v12.1",
-        title: "Startup Wi-Fi Boot Loader, Inline Files & Character-Accurate FLUX",
-        description: "Added startup loading screen with live Wi-Fi diagnostics, removed Pro Studio dropdowns so every PPTX/PDF/DOCX/XLSX renders inline in chat with prompt-only editing, upgraded FLUX.1-schnell to 8-step character blueprints, Click CAPTCHA on every login, Gmail OTP auth, and concurrent multi-chat.",
+        version: "v12.2",
+        title: "Pre-Boot Cloudflare Turnstile Gate & 3-Tier Wi-Fi Boot Diagnostics",
+        description: "Added dark Managed Cloudflare Turnstile verification once before boot-up with a 60-min IP-bound RAM Page Pass, removed login-modal CAPTCHA clutter for instant Google/Gmail sign-in, upgraded boot loader with 3-tier Wi-Fi latency & jitter detection, and kept inline chat files & character-accurate 8-step FLUX.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -1203,7 +1449,7 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF FRONTEND PART 3A (app.js TOP HALF) — PASTE PART 3B DIRECTLY BELOW THIS LINE ===
+// === END OF PART 3 OF 6 (app.js TOP HALF) — PASTE PART 4 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
@@ -2187,7 +2433,7 @@ async function submitCommand(opts = {}) {
 }
 
 // ==========================================================
-// 10. EVENT LISTENERS, DRAG-DROP & STARTUP BOOT LAUNCHER
+// 10. EVENT LISTENERS, DRAG-DROP & PRE-BOOT TURNSTILE LAUNCHER
 // ==========================================================
 window.addEventListener('paste', (e) => {
     if (isPinLocked || currentUser === "Guest") return;
@@ -2204,7 +2450,7 @@ window.addEventListener('dragover', (e) => { e.preventDefault(); if (!isPinLocke
 window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null || e.clientX <= 0 || e.clientY <= 0) document.getElementById('dragDropOverlay').style.display = "none"; });
 window.addEventListener('drop', (e) => { e.preventDefault(); document.getElementById('dragDropOverlay').style.display = "none"; if (!isPinLocked && currentUser !== "Guest" && e.dataTransfer?.files?.length) processAttachedImageFileObject(e.dataTransfer.files[0], e.dataTransfer.files[0].name); });
 
-window.addEventListener('DOMContentLoaded', async () => {
+window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('textInput')?.addEventListener("input", function() { handleSlashAutocomplete(this); });
     document.getElementById('textInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter" && !isSessionJobRunning(currentSessionId)) submitCommand(); });
     document.getElementById('authUser')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
@@ -2215,6 +2461,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('pinGateInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitPinGate(); });
     document.getElementById('broadcastMsgInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitBroadcastModal(); });
 
-    // Launch KIZA Boot Loader: checks Wi-Fi quality, wakes server, loads engines & verifies security gate
-    await runKizaStartupBootSequence();
+    // Stage 0: Launch Cloudflare Turnstile Pre-Boot Gate on every page open / reload
+    openPreBootTurnstileGate("Complete human verification to boot KIZA");
 });
