@@ -17,7 +17,113 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=12.0">
+    <link rel="stylesheet" href="style.css?v=12.1">
+
+    <style>
+        @keyframes kizaBootPulse {
+            0%, 100% { box-shadow: 0 0 22px rgba(0, 242, 254, 0.35), 0 0 48px rgba(56, 189, 248, 0.15); transform: scale(1); }
+            50% { box-shadow: 0 0 34px rgba(0, 242, 254, 0.65), 0 0 64px rgba(56, 189, 248, 0.3); transform: scale(1.03); }
+        }
+        @keyframes kizaBootSpin {
+            to { transform: rotate(360deg); }
+        }
+        #kizaBootScreen {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: radial-gradient(circle at 50% 25%, #0c1f3d 0%, #060b16 70%, #030712 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            transition: opacity 0.35s ease, visibility 0.35s ease;
+        }
+        #kizaBootScreen.boot-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .boot-card {
+            width: 100%;
+            max-width: 420px;
+            background: rgba(10, 18, 34, 0.92);
+            border: 1.5px solid rgba(56, 189, 248, 0.35);
+            border-radius: 20px;
+            padding: 26px 24px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            text-align: center;
+        }
+        .boot-logo-wrap {
+            width: 78px;
+            height: 78px;
+            border-radius: 50%;
+            padding: 3px;
+            background: linear-gradient(135deg, #00f2fe, #38bdf8, #6366f1);
+            animation: kizaBootPulse 2.2s ease-in-out infinite;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .boot-logo-wrap img {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            object-fit: cover;
+            background: #071324;
+        }
+        .boot-progress-track {
+            width: 100%;
+            height: 7px;
+            background: rgba(148, 163, 184, 0.16);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+        .boot-progress-fill {
+            width: 8%;
+            height: 100%;
+            background: linear-gradient(90deg, #00f2fe, #38bdf8, #818cf8);
+            border-radius: 999px;
+            transition: width 0.3s ease;
+        }
+        .boot-checklist {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            text-align: left;
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 12px;
+            padding: 11px 13px;
+            font-size: 12px;
+        }
+        .boot-step-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            color: #94a3b8;
+        }
+        .boot-step-row.ok { color: #34d399; }
+        .boot-step-row.warn { color: #fbbf24; }
+        .boot-step-row.err { color: #f87171; }
+        .boot-spinner-dot {
+            display: inline-block;
+            width: 11px;
+            height: 11px;
+            border: 2px solid #38bdf8;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: kizaBootSpin 0.7s linear infinite;
+            vertical-align: middle;
+        }
+    </style>
 
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
@@ -34,7 +140,56 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
 </head>
 <body>
-    <div id="offlineBanner">📴 OFFLINE CACHE MODE ACTIVE — Viewing locally cached chats & study notes</div>
+    <!-- KIZA STARTUP BOOT, FEATURE LOADER & WI-FI DIAGNOSTIC SCREEN -->
+    <div id="kizaBootScreen">
+        <div class="boot-card">
+            <div class="boot-logo-wrap">
+                <img src="logo.jpg" alt="KIZA" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/><text x=%2260%22 y=%2270%22 font-family=%22Arial%22 font-weight=%22900%22 font-size=%2224%22 text-anchor=%22middle%22 fill=%22%2300f2fe%22>KIZA</text></svg>';">
+            </div>
+            <div>
+                <div style="font-size:21px; font-weight:800; letter-spacing:1.4px; color:#f8fafc;">KIZA <span style="color:#00f2fe;">v12.1</span></div>
+                <div id="bootStatusText" style="font-size:12px; color:#94a3b8; margin-top:3px;">Initializing KIZA modules...</div>
+            </div>
+
+            <div id="bootWifiBadge" style="font-size:11px; font-weight:700; padding:4px 12px; border-radius:999px; background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.4); color:#38bdf8;">
+                📶 Checking Wi-Fi &amp; network quality...
+            </div>
+
+            <div class="boot-progress-track">
+                <div id="bootProgressFill" class="boot-progress-fill"></div>
+            </div>
+
+            <div id="bootChecklist" class="boot-checklist">
+                <div id="bootStepWifi" class="boot-step-row">
+                    <span>📶 Wi-Fi &amp; Internet Connectivity</span>
+                    <span class="boot-step-state"><span class="boot-spinner-dot"></span></span>
+                </div>
+                <div id="bootStepServer" class="boot-step-row">
+                    <span>⚡ KIZA Brain Server &amp; Database</span>
+                    <span class="boot-step-state">Waiting</span>
+                </div>
+                <div id="bootStepEngines" class="boot-step-row">
+                    <span>🎨 Media, Document &amp; Voice Engines</span>
+                    <span class="boot-step-state">Waiting</span>
+                </div>
+                <div id="bootStepSecurity" class="boot-step-row">
+                    <span>🛡️ Security Gate, CAPTCHA &amp; Session</span>
+                    <span class="boot-step-state">Waiting</span>
+                </div>
+            </div>
+
+            <div id="bootErrorBox" style="display:none; width:100%; flex-direction:column; gap:8px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.45); border-radius:12px; padding:11px; text-align:left;">
+                <div style="font-size:12px; font-weight:800; color:#fca5a5;">⚠️ Wi-Fi / Connection Issue Detected</div>
+                <div id="bootErrorMsg" style="font-size:11.5px; color:#e2e8f0; line-height:1.45;">Please check your Wi-Fi or mobile data and try again.</div>
+                <div style="display:flex; gap:8px; margin-top:2px;">
+                    <button type="button" id="bootRetryBtn" onclick="runKizaStartupBootSequence()" style="flex:1; border:none; border-radius:9px; padding:8px 12px; background:linear-gradient(135deg,#0284c7,#00f2fe); color:#041225; font-weight:800; font-size:12px; cursor:pointer;">🔄 Retry Connection</button>
+                    <button type="button" id="bootContinueOfflineBtn" onclick="dismissKizaBootScreen()" style="flex:1; border:1px solid rgba(148,163,184,0.4); border-radius:9px; padding:8px 12px; background:transparent; color:#cbd5e1; font-weight:700; font-size:11.5px; cursor:pointer;">Continue Offline</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="offlineBanner">📴 OFFLINE / WI-FI ISSUE — Viewing locally cached chats &amp; study notes</div>
     <div id="ambientAudioGlow"></div>
 
     <!-- HOLD / RIGHT-CLICK SIDEBAR CHAT MENU -->
@@ -57,11 +212,11 @@
     <div id="profileMemoryModal" class="modal-overlay" style="display:none; z-index: 648;">
         <div class="logs-card" style="max-width: 520px;">
             <div class="section-title">
-                <span>🧠 Personalize Profile & Encrypted Memory Vault</span>
+                <span>🧠 Personalize Profile &amp; Encrypted Memory Vault</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 9px;" onclick="closeProfileMemoryModal()">✕</button>
             </div>
             <div style="font-size:11.5px; color:var(--text-muted); line-height:1.45;">
-                Your profile & memory notes are AES-encrypted at rest in PostgreSQL and applied across every chat session.
+                Your profile &amp; memory notes are AES-encrypted at rest in PostgreSQL and applied across every chat session.
             </div>
             <div style="display:grid; grid-template-columns: 2fr 1fr; gap:8px;">
                 <div><label style="font-size:11px; font-weight:600;">📧 Gmail:</label><input type="email" id="profEmailInput" placeholder="yourname@gmail.com"></div>
@@ -69,7 +224,7 @@
             </div>
             <div><label style="font-size:11px; font-weight:600;">👤 About You:</label><input type="text" id="profBioInput" placeholder="Interests, projects, subjects..."></div>
             <div><label style="font-size:11px; font-weight:600;">🧠 Persistent Memory Vault:</label><textarea id="profMemoryInput" rows="4" placeholder="What should KIZA always remember?"></textarea></div>
-            <button type="button" class="send-btn" style="width:100%; padding:10px;" onclick="saveUserProfileAndMemory()">💾 Encrypt & Save to Vault</button>
+            <button type="button" class="send-btn" style="width:100%; padding:10px;" onclick="saveUserProfileAndMemory()">💾 Encrypt &amp; Save to Vault</button>
         </div>
     </div>
 
@@ -77,11 +232,11 @@
     <div id="tutorialPromptModal" class="modal-overlay" style="display:none; z-index: 646;">
         <div class="auth-card" style="max-width: 440px; text-align:center;">
             <div class="section-title">
-                <span>📘 KIZA Official User & Hierarchy Guide</span>
+                <span>📘 KIZA Official User &amp; Hierarchy Guide</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 9px;" onclick="closeTutorialPromptModal()">✕</button>
             </div>
             <div style="font-size:12.5px; color:var(--text-main); line-height:1.5; margin:6px 0;">
-                Open or download the official read-only <b>KIZA Tutorial & 5-Tier Hierarchy Guide PDF (`tutorial.pdf`)</b>.
+                Open or download the official read-only <b>KIZA Tutorial &amp; 5-Tier Hierarchy Guide PDF (`tutorial.pdf`)</b>.
             </div>
             <div style="display:flex; gap:8px;">
                 <button type="button" class="send-btn" style="flex:1; padding:10px;" onclick="openInteractiveTutorialGuidePDF()">📖 Open Tutorial PDF</button>
@@ -117,7 +272,7 @@
     <div id="gemsModal" class="modal-overlay" style="display:none; z-index: 645;">
         <div class="logs-card" style="max-width: 540px;">
             <div class="section-title">
-                <span>💎 KIZA Persona Studio</span>
+                <span>💎 KIZA Personas</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 9px;" onclick="closeGemsModal()">✕</button>
             </div>
             <div style="display:flex; gap:8px;">
@@ -125,7 +280,7 @@
                 <input type="text" id="gemNameInput" placeholder="Persona Name..." style="flex:1;">
             </div>
             <textarea id="gemPromptInput" rows="3" placeholder="Tell KIZA how this persona should speak and behave..."></textarea>
-            <button type="button" class="send-btn" style="width:100%; padding:9px;" onclick="saveNewCustomGem()">✨ Save & Sync Custom Persona</button>
+            <button type="button" class="send-btn" style="width:100%; padding:9px;" onclick="saveNewCustomGem()">✨ Save &amp; Sync Custom Persona</button>
             <div class="section-title" style="margin-top:6px;">
                 <span>💎 Saved Personas</span>
                 <button type="button" class="chip-btn" style="width:auto; padding:3px 9px; font-size:10px;" onclick="selectCustomGem(null)">Reset to Default</button>
@@ -138,9 +293,8 @@
     <div id="codeSandboxModal" class="modal-overlay" style="display:none; z-index: 635;">
         <div class="logs-card" style="max-width: 960px; width: 96%;">
             <div class="section-title">
-                <span id="codeSandboxTitle">💻 KIZA Isolated Sandbox</span>
+                <span id="codeSandboxTitle">💻 KIZA Live App Runner</span>
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                    <button type="button" id="splitSandboxBtn" class="chip-btn" style="width:auto; padding:4px 10px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="toggleSplitStudioMode()">◧ Split View</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 10px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="shareCurrentSandboxMiniAppUrl()">🔗 Share App</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 10px; border-color:var(--warning); color:var(--warning);" onclick="autoFixCurrentSandboxCode()">⚡ Auto-Fix</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 10px;" onclick="reloadCurrentSandboxIframe()">🔄 Reload</button>
@@ -153,48 +307,7 @@
                 <span id="sandboxDiagnosticText">⚠️ Code diagnostic notice</span>
                 <button type="button" class="send-btn" style="padding:4px 11px; font-size:10.5px; background:var(--warning); color:#000;" onclick="autoFixCurrentSandboxCode()">⚡ Fix Now</button>
             </div>
-            <iframe id="codeSandboxIframe" sandbox="allow-scripts allow-modals" style="width:100%; height:62vh; border:1px solid var(--card-border); border-radius:12px; background:#ffffff;"></iframe>
-        </div>
-    </div>
-
-    <!-- PRO MULTI-FORMAT STUDIO MODAL -->
-    <div id="filePreviewModal" class="modal-overlay" style="display:none; z-index: 620;">
-        <div class="logs-card" style="max-width: 940px; width: 96%;">
-            <div class="section-title">
-                <span id="filePreviewModalTitle">🎨 KIZA Pro Studio</span>
-                <div style="display:flex; gap:6px; align-items:center;">
-                    <button type="button" id="splitDocBtn" class="chip-btn" style="width:auto; padding:4px 10px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="toggleSplitStudioMode()">◧ Split View</button>
-                    <button type="button" class="chip-btn" style="border-color:var(--danger); color:var(--danger); padding: 4px 10px; width:auto;" onclick="closeFilePreviewModal()">✕ Close</button>
-                </div>
-            </div>
-            <div id="previewFormattingToolbar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:var(--bg-surface); padding:9px 11px; border-radius:12px; border:1px solid var(--card-border);">
-                <div id="previewLayoutThemeSelectors" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <label style="font-size:11px; font-weight:700;">Format:</label>
-                    <select id="previewLayoutFormatSelect" style="width:auto; padding:5px 9px; font-size:11px;" onchange="changePreviewLayoutOrTheme()"></select>
-                    <label style="font-size:11px; font-weight:700;">Theme:</label>
-                    <select id="previewThemeSelect" style="width:auto; padding:5px 9px; font-size:11px;" onchange="changePreviewLayoutOrTheme()">
-                        <option value="movie_theater">🍿 Movie Theater (Velvet & Gold)</option>
-                        <option value="cyber_dark">Cyber Dark</option>
-                        <option value="black">Obsidian Black</option>
-                        <option value="light">Clean White / Light</option>
-                        <option value="blue">Ocean Blue</option>
-                        <option value="purple">Neon Purple</option>
-                        <option value="green">Emerald Green</option>
-                        <option value="red">Crimson Red</option>
-                        <option value="gold">Royal Gold</option>
-                    </select>
-                    <label style="font-size:11px; font-weight:700;">Export As:</label>
-                    <select id="previewExportTypeSelect" style="width:auto; padding:5px 9px; font-size:11px; font-weight:700; color:var(--accent-primary);" onchange="switchPreviewExportFormat(this.value)">
-                        <option value="pdf">📕 PDF Document (.pdf)</option>
-                        <option value="docx">📘 Native Word (.docx)</option>
-                        <option value="xlsx">📗 Multi-Sheet Excel (.xlsx)</option>
-                        <option value="pptx">📙 PowerPoint Deck (.pptx)</option>
-                        <option value="csv">📊 CSV Dataset (.csv)</option>
-                    </select>
-                </div>
-                <button type="button" id="confirmDownloadBtn" class="send-btn" style="padding:7px 14px; font-size:11.5px; margin-left:auto;" onclick="confirmAndDownloadPreviewedFile()">⬇️ Download</button>
-            </div>
-            <div id="filePreviewViewport" spellcheck="false" style="max-height: 58vh; overflow-y: auto; border: 1px solid var(--card-border); border-radius: 12px; background: #cbd5e1; padding: 14px; outline: none;"></div>
+            <iframe id="codeSandboxIframe" sandbox="allow-scripts allow-modals" style="width:100%; height:64vh; border:1px solid var(--card-border); border-radius:12px; background:#ffffff;"></iframe>
         </div>
     </div>
 
@@ -208,7 +321,7 @@
             <input type="text" id="purgeSearchInput" placeholder="🔍 Search user list..." autocomplete="off" oninput="filterPurgeUsersDropdown()">
             <select id="purgeTargetSelect"><option value="">-- Select User to Remove --</option></select>
             <input type="password" id="purgeMasterPinInput" placeholder="Enter Master Purge PIN..." maxlength="8" inputmode="numeric" autocomplete="off" style="text-align:center; letter-spacing:3px;">
-            <button type="button" class="send-btn" style="width:100%; background:var(--danger); color:#fff;" onclick="submitPurgeWithMasterPin()">🗑️ Verify PIN & Remove User</button>
+            <button type="button" class="send-btn" style="width:100%; background:var(--danger); color:#fff;" onclick="submitPurgeWithMasterPin()">🗑️ Verify PIN &amp; Remove User</button>
             <div id="masterOwnerSetPurgePinBox" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding-top:6px; border-top:1px dashed var(--card-border);">
                 <div style="font-size:11px; font-weight:700; color:var(--accent-primary);">👑 Master Owner: Update Purge PIN</div>
                 <div style="display:flex; gap:6px;">
@@ -235,7 +348,7 @@
     <div id="missionsModal" class="modal-overlay" style="display:none;">
         <div class="logs-card">
             <div class="section-title">
-                <span>📋 Tasks, Goals & Smart Reminders</span>
+                <span>📋 Tasks, Goals &amp; Smart Reminders</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 9px;" onclick="closeMissionsModal()">✕</button>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; background:var(--bg-surface); padding:9px 11px; border-radius:12px;">
@@ -259,7 +372,7 @@
     <div id="threatsModal" class="modal-overlay" style="display:none;">
         <div class="logs-card">
             <div class="section-title">
-                <span>🛡️ Security, Moderation Bans & Whitelist</span>
+                <span>🛡️ Security, Moderation Bans &amp; Whitelist</span>
                 <button type="button" class="chip-btn" style="width:auto; padding: 3px 9px;" onclick="closeThreatsModal()">✕</button>
             </div>
             <div style="font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
@@ -267,7 +380,7 @@
                 <div style="display:flex; gap:5px; flex-wrap:wrap;">
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportSecurityReportCSV()">📊 CSV</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportSecurityReportTXT()">📄 .TXT</button>
-                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportSecurityReportPDF()">👁️ Security PDF</button>
+                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportSecurityReportPDF()">📕 Security PDF</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 9px; color:var(--success);" onclick="closeThreatsModal(); sendQuickCmd('/unban all');">🔓 Unban All</button>
                     <button type="button" id="wipeAllThreatsBtn" class="chip-btn" style="width:auto; padding:4px 9px; color:var(--danger); display:none;" onclick="deleteSecurityThreatLog(null)">🧹 Clear All</button>
                 </div>
@@ -335,7 +448,7 @@
             <div id="ownerUpdatePublisher" style="display:none; flex-direction:column; gap:7px; padding:11px; border-radius:12px; background:var(--bg-surface);">
                 <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">Publish New Update</div>
                 <div style="display:flex; gap:7px;">
-                    <input type="text" id="newUpdateVersion" placeholder="v12.0" style="width:100px;">
+                    <input type="text" id="newUpdateVersion" placeholder="v12.1" style="width:100px;">
                     <input type="text" id="newUpdateTitle" placeholder="Headline...">
                 </div>
                 <input type="text" id="newUpdateDesc" placeholder="Details of what changed...">
@@ -376,7 +489,7 @@
 
             <div id="setPaneSecurity" style="display:none; flex-direction:column; gap:10px;">
                 <div style="background:var(--bg-surface); border:1px solid var(--card-border); border-radius:12px; padding:11px; display:flex; flex-direction:column; gap:8px;">
-                    <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">🧬 3D Anti-Spoof Face ID & 2FA</div>
+                    <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">🧬 3D Anti-Spoof Face ID &amp; 2FA</div>
                     <div style="font-size:11px; color:var(--text-muted);">Enrolling Face ID or changing your Backup PIN automatically signs out older sessions across other devices.</div>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <button type="button" class="chip-btn" style="padding:8px; border-color:var(--success); color:var(--success);" onclick="updateFaceID()">🧬 Enroll 128-D Face ID</button>
@@ -399,7 +512,7 @@
 
             <div id="setPaneActivity" style="display:none; flex-direction:column; gap:10px;">
                 <div><div style="font-size:11.5px; font-weight:700; margin-bottom:5px;">💻 Active Devices</div><div id="activeDevicesListContainer" style="max-height:130px; overflow-y:auto; font-size:11px; display:flex; flex-direction:column; gap:5px;"></div></div>
-                <div><div style="font-size:11.5px; font-weight:700; margin-bottom:5px;">🕵️ Login & Location Audit Log</div><div id="loginAuditListContainer" style="max-height:150px; overflow-y:auto; font-size:11px; display:flex; flex-direction:column; gap:5px;"></div></div>
+                <div><div style="font-size:11.5px; font-weight:700; margin-bottom:5px;">🕵️ Login &amp; Location Audit Log</div><div id="loginAuditListContainer" style="max-height:150px; overflow-y:auto; font-size:11px; display:flex; flex-direction:column; gap:5px;"></div></div>
             </div>
 
             <div id="setPaneAccounts" style="display:none; flex-direction:column; gap:10px;">
@@ -446,8 +559,8 @@
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <span style="font-size:11.5px; font-weight:600;">Select Conversation:</span>
                 <div style="display:flex; gap:5px;">
-                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportArchiveTXT()">📄 Preview .TXT</button>
-                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportArchivePDF()">👁️ Preview PDF</button>
+                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportArchiveTXT()">📄 Download .TXT</button>
+                    <button type="button" class="chip-btn" style="width:auto; padding:4px 9px;" onclick="exportArchivePDF()">📕 Download PDF</button>
                     <button type="button" class="chip-btn" style="width:auto; padding:4px 9px; color:var(--danger);" onclick="deleteSelectedArchiveSessionPermanently()">🗑️ Delete</button>
                 </div>
             </div>
@@ -463,7 +576,7 @@
             <div style="text-align:center; margin-bottom:2px;">
                 <img src="logo.jpg" alt="KIZA Logo" class="kiza-auth-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/><text x=%2260%22 y=%2270%22 font-family=%22Arial%22 font-weight=%22900%22 font-size=%2224%22 text-anchor=%22middle%22 fill=%22%2300f2fe%22>KIZA</text></svg>';">
                 <h2 style="margin:0; font-size:19px;">Welcome to KIZA</h2>
-                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Gmail Verified Access • v12.0</div>
+                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Gmail Verified Access • v12.1</div>
             </div>
 
             <!-- Live 3D Anti-Spoof Face Scan Preview -->
@@ -541,7 +654,7 @@
             <div id="sidebarPinnedList" class="sidebar-history-list" style="display:none;"><div style="font-size:11.5px; color:var(--text-muted); padding:8px;">Tap 📌 Pin under any KIZA reply to save it here!</div></div>
 
             <div id="masterCmds" class="sidebar-section-card" style="display: none;">
-                <div style="font-size:10px; font-weight:700; color:var(--accent-primary); padding:1px 4px;">🛡️ Admin, Security & Telemetry</div>
+                <div style="font-size:10px; font-weight:700; color:var(--accent-primary); padding:1px 4px;">🛡️ Admin, Security &amp; Telemetry</div>
                 <div class="sidebar-grid-btns">
                     <button type="button" class="chip-btn" style="padding:4px 6px; font-size:10px;" onclick="openTelemetryModal()">📊 Telemetry</button>
                     <button type="button" class="chip-btn" style="padding:4px 6px; font-size:10px;" onclick="openThreatsModal()">🛡️ Security</button>
@@ -659,15 +772,16 @@
                             <button type="button" class="chip-btn" style="width:auto; border-color:var(--success); color:var(--success);" onclick="askTodaysNewsForMyCountry()">📰 Today's News</button>
                             <button type="button" class="chip-btn" style="width:auto; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="prefillInput('Generate a picture of ')">🖼️ AI Picture</button>
                             <button type="button" class="chip-btn" style="width:auto; border-color:var(--accent-secondary); color:var(--accent-secondary);" onclick="prefillInput('Generate a video of ')">🎬 AI Video</button>
-                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a multi-sheet Excel workbook (.xlsx) on ')">📗 Excel (.xlsx)</button>
-                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a native Word document (.docx) on ')">📘 Word (.docx)</button>
-                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a 5 page PDF report on ')">📕 Pro PDF</button>
+                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a PowerPoint presentation (.pptx) on ')">📙 PPTX</button>
+                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make an Excel workbook (.xlsx) on ')">📗 Excel</button>
+                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a Word document (.docx) on ')">📘 Word</button>
+                            <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Make a PDF report on ')">📕 PDF</button>
                             <button type="button" class="chip-btn" style="width:auto;" onclick="prefillInput('Quiz me on ')">📝 Quiz Me</button>
                         </div>
                     </div>
 
                     <div id="actionLog" class="log-box">
-                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, AI pictures & videos, continuity edits, working web apps, Word (.docx), Excel (.xlsx), or Pro PDFs.</div>
+                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, HD pictures &amp; videos, presentations, Word, Excel, PDFs, or working web apps. Files appear right here in chat—just prompt me to edit them!</div>
                     </div>
                 </div>
             </div>
@@ -691,7 +805,7 @@
                         </div>
                         <div class="attach-smart-actions">
                             <button type="button" class="attach-action-pill" onclick="prefillInput('Edit this attached file: ')">✏️ Edit This File</button>
-                            <button type="button" class="attach-action-pill" onclick="prefillInput('Copy the exact format/style of this file and make a new one on ')">📋 Copy Format & Reuse</button>
+                            <button type="button" class="attach-action-pill" onclick="prefillInput('Copy the exact format/style of this file and make a new one on ')">📋 Copy Format &amp; Reuse</button>
                             <button type="button" class="attach-action-pill" onclick="convertHandwrittenPhotoToCleanPDF()">✍️ Handwritten ➔ Clean PDF</button>
                             <button type="button" class="attach-action-pill" onclick="triggerAttachmentQuickAction('Summarize the key points from this attached file in clean bullet points.')">🧠 Summarize</button>
                             <button type="button" class="attach-action-pill" onclick="triggerAttachmentQuickAction('Export this attached data as a multi-sheet Excel workbook (.xlsx) with formulas')">📗 Export as .XLSX</button>
@@ -702,7 +816,7 @@
                     <div class="input-row">
                         <input type="file" id="imageUploadInput" accept="image/*,video/*,.mp4,.webm,.mov,.m4v,.pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.py,.js,.html,.json,.md" style="display:none;" onchange="handleImageAttachment(event)">
                         <button type="button" class="icon-btn" id="attachImgBtn" onclick="document.getElementById('imageUploadInput').click()" title="Attach Photo, Video, PDF, Word, Excel or Code">📎</button>
-                        <input type="text" id="textInput" placeholder="Ask KIZA anything (e.g. 'Generate a picture of Gojo', 'Generate a video of...', or /help)..." autocomplete="off">
+                        <input type="text" id="textInput" placeholder="Ask KIZA anything — or prompt to edit any file right here in chat..." autocomplete="off">
                         <select id="micLangSelect" class="mic-lang-select" title="Voice Input Language">
                             <option value="en-IN" selected>🇮🇳 EN/HI/PA</option>
                             <option value="hi-IN">🇮🇳 HI</option>
@@ -721,8 +835,8 @@
         </main>
     </div>
 
-    <script src="auth.js?v=12.0"></script>
-    <script src="studio.js?v=12.0"></script>
-    <script src="app.js?v=12.0"></script>
+    <script src="auth.js?v=12.1"></script>
+    <script src="studio.js?v=12.1"></script>
+    <script src="app.js?v=12.1"></script>
 </body>
 </html>
