@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.1 — CLICK CAPTCHA, GMAIL OTP, HD MEDIA & INLINE CHAT FILES
+// KIZA v12.2 — RAM-ONLY TURNSTILE PAGE PASS, GMAIL OTP, HD MEDIA & INLINE FILES
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -17,136 +17,13 @@ const activeChartInstances = {};
 const webImageCache = {};
 
 // ==========================================================
-// 1. CLICK CAPTCHA (MANDATORY FOR GOOGLE SIGN-IN & GMAIL AUTH)
+// 1. RAM-ONLY PAGE PASS GUARD (60-MIN IP-BOUND, CLEARED ON RELOAD)
 // ==========================================================
-let kizaClickChallengeToken = "";
-let kizaVerifiedCaptchaToken = "";
-let kizaCaptchaMountTime = Date.now();
+window.__kizaPageGateToken = "";
 let kizaOtpCooldownTimer = null;
 
 function isValidGmailAddress(emailStr) {
     return /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(String(emailStr || "").trim());
-}
-
-function setGoogleSignInUnlocked(unlocked) {
-    const lockOverlay = document.getElementById('googleCaptchaLockOverlay');
-    if (lockOverlay) lockOverlay.style.display = unlocked ? "none" : "flex";
-}
-
-function pulseClickCaptchaPrompt() {
-    const card = document.getElementById('kizaClickCaptchaCard');
-    const errEl = document.getElementById('authError');
-    if (errEl) {
-        errEl.style.color = "var(--warning)";
-        errEl.innerText = "🛡️ Please click the verification checkbox above first.";
-    }
-    if (card) {
-        card.style.borderColor = "#f59e0b";
-        card.style.transform = "scale(1.015)";
-        setTimeout(() => {
-            card.style.borderColor = kizaVerifiedCaptchaToken ? "#10b981" : "rgba(56,189,248,0.45)";
-            card.style.transform = "scale(1)";
-        }, 320);
-    }
-}
-
-async function resetKizaClickCaptcha(autoLoad = true) {
-    kizaClickChallengeToken = "";
-    kizaVerifiedCaptchaToken = "";
-    kizaCaptchaMountTime = Date.now();
-    setGoogleSignInUnlocked(false);
-
-    const box = document.getElementById('kizaClickCheckBox');
-    const titleEl = document.getElementById('kizaClickCaptchaTitle');
-    const subEl = document.getElementById('kizaClickCaptchaSub');
-    const card = document.getElementById('kizaClickCaptchaCard');
-
-    if (box) {
-        box.innerHTML = "";
-        box.style.borderColor = "#38bdf8";
-        box.style.background = "rgba(15,23,42,0.7)";
-    }
-    if (titleEl) titleEl.innerText = "I am human — Click to verify";
-    if (subEl) subEl.innerText = autoLoad ? "Preparing security challenge..." : "Click box to verify";
-    if (card) card.style.borderColor = "rgba(56,189,248,0.45)";
-
-    if (autoLoad) await fetchNewClickCaptchaChallenge();
-}
-
-async function fetchNewClickCaptchaChallenge() {
-    const subEl = document.getElementById('kizaClickCaptchaSub');
-    try {
-        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
-        const res = await window.__kizaRawFetch(`${base}/api/captcha`, { cache: "no-store" });
-        const data = await res.json();
-        if (data && data.success && data.challenge_token) {
-            kizaClickChallengeToken = data.challenge_token;
-            kizaCaptchaMountTime = Date.now();
-            if (subEl) subEl.innerText = data.prompt || "Required for Google & Gmail sign-in";
-            return true;
-        } else if (subEl) {
-            subEl.innerText = "Tap 🔄 to refresh verification";
-        }
-    } catch (e) {
-        if (subEl) subEl.innerText = "Server waking — tap 🔄 to retry";
-    }
-    return false;
-}
-
-async function handleClickCaptchaBoxPress(ev) {
-    if (kizaVerifiedCaptchaToken) return;
-    const box = document.getElementById('kizaClickCheckBox');
-    const titleEl = document.getElementById('kizaClickCaptchaTitle');
-    const subEl = document.getElementById('kizaClickCaptchaSub');
-    const card = document.getElementById('kizaClickCaptchaCard');
-
-    if (!kizaClickChallengeToken) {
-        if (subEl) subEl.innerText = "Fetching challenge...";
-        await fetchNewClickCaptchaChallenge();
-        if (!kizaClickChallengeToken) return;
-    }
-
-    if (box) box.innerHTML = `<span style="display:inline-block; width:14px; height:14px; border:2px solid #38bdf8; border-top-color:transparent; border-radius:50%; animation:kizaBootSpin 0.7s linear infinite;"></span>`;
-    if (titleEl) titleEl.innerText = "Verifying human click...";
-
-    try {
-        const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
-        const elapsedMs = Math.max(120, Date.now() - kizaCaptchaMountTime);
-        const res = await window.__kizaRawFetch(`${base}/api/captcha/verify`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                challenge_token: kizaClickChallengeToken,
-                pointer_type: ev?.pointerType || "mouse",
-                is_trusted: ev ? Boolean(ev.isTrusted) : true,
-                elapsed_ms: elapsedMs,
-                click_x: Math.round(ev?.clientX || 120),
-                click_y: Math.round(ev?.clientY || 120)
-            })
-        });
-        const data = await res.json();
-        if (data && data.success && data.verified_token) {
-            kizaVerifiedCaptchaToken = data.verified_token;
-            if (box) {
-                box.innerHTML = "✓";
-                box.style.background = "#10b981";
-                box.style.borderColor = "#10b981";
-                box.style.color = "#ffffff";
-            }
-            if (titleEl) titleEl.innerText = "Verified Human";
-            if (subEl) subEl.innerText = "Google Sign-In & Gmail login unlocked";
-            if (card) card.style.borderColor = "#10b981";
-            setGoogleSignInUnlocked(true);
-            const errEl = document.getElementById('authError');
-            if (errEl && errEl.innerText.includes("CAPTCHA")) errEl.innerText = "";
-        } else {
-            await resetKizaClickCaptcha(true);
-            if (subEl) subEl.innerText = data?.message || "Verification failed — please click again";
-        }
-    } catch (e) {
-        await resetKizaClickCaptcha(true);
-        if (subEl) subEl.innerText = "Network error — click again";
-    }
 }
 
 async function sendGmailOtpCode() {
@@ -160,8 +37,10 @@ async function sendGmailOtpCode() {
         emailInp?.focus();
         return;
     }
-    if (!kizaVerifiedCaptchaToken) {
-        pulseClickCaptchaPrompt();
+    if (!window.__kizaPageGateToken) {
+        if (typeof openPreBootTurnstileGate === "function") {
+            openPreBootTurnstileGate("Page verification required — please verify once to continue.");
+        }
         return;
     }
 
@@ -173,10 +52,18 @@ async function sendGmailOtpCode() {
         const res = await window.__kizaRawFetch(`${base}/api/auth/send_otp`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, captcha_token: kizaVerifiedCaptchaToken })
+            body: JSON.stringify({ email, page_gate_token: window.__kizaPageGateToken })
         });
         const data = await res.json();
-        await resetKizaClickCaptcha(true);
+
+        if (data && data.gate_expired) {
+            window.__kizaPageGateToken = "";
+            if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
+            if (typeof openPreBootTurnstileGate === "function") {
+                openPreBootTurnstileGate(data.message || "Verification expired — please verify once again.");
+            }
+            return;
+        }
 
         if (data && data.success) {
             if (errEl) { errEl.style.color = "var(--success)"; errEl.innerText = `✓ Code sent to ${email}! Check Inbox or Spam.`; }
@@ -204,7 +91,7 @@ async function sendGmailOtpCode() {
     }
 }
 
-(function initClickCaptchaAndGmailGuard() {
+(function initPageGateAndGmailGuard() {
     const rawFetch = window.fetch.bind(window);
     window.__kizaRawFetch = rawFetch;
 
@@ -218,10 +105,12 @@ async function sendGmailOtpCode() {
                 const payload = JSON.parse(init.body);
                 const errEl = document.getElementById('authError');
 
-                if (!kizaVerifiedCaptchaToken) {
-                    pulseClickCaptchaPrompt();
+                if (!window.__kizaPageGateToken) {
+                    if (typeof openPreBootTurnstileGate === "function") {
+                        openPreBootTurnstileGate("Human verification expired or missing — please verify once.");
+                    }
                     return new Response(
-                        JSON.stringify({ success: false, message: "🛡️ Please click the human verification box first." }),
+                        JSON.stringify({ success: false, gate_expired: true, message: "🛡️ Please complete the pre-boot human verification first." }),
                         { status: 200, headers: { "Content-Type": "application/json" } }
                     );
                 }
@@ -249,48 +138,25 @@ async function sendGmailOtpCode() {
                     }
                 }
 
-                payload.captcha_token = kizaVerifiedCaptchaToken;
+                // Attach reusable RAM-only 60-min IP-bound Page Pass token
+                payload.page_gate_token = window.__kizaPageGateToken;
                 init = { ...init, body: JSON.stringify(payload) };
 
-                kizaVerifiedCaptchaToken = "";
                 const resp = await rawFetch(input, init);
-                resetKizaClickCaptcha(true);
+                try {
+                    const cloned = await resp.clone().json();
+                    if (cloned && cloned.gate_expired) {
+                        window.__kizaPageGateToken = "";
+                        if (typeof openPreBootTurnstileGate === "function") {
+                            openPreBootTurnstileGate(cloned.message || "Page verification expired — please verify again.");
+                        }
+                    }
+                } catch (e) {}
                 return resp;
             } catch (e) {}
         }
         return rawFetch(input, init);
     };
-
-    function mountClickCaptchaWidget() {
-        const slot = document.getElementById('kizaClickCaptchaSlot');
-        const authModal = document.getElementById('authModal');
-        if (!slot || document.getElementById('kizaClickCaptchaCard')) return;
-
-        slot.innerHTML = `
-            <div id="kizaClickCaptchaCard" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:12px; background:var(--bg-surface, rgba(15,23,42,0.55)); border:1.5px solid rgba(56,189,248,0.45); transition:all 0.2s ease;">
-                <div style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1;" onclick="handleClickCaptchaBoxPress(event)">
-                    <div id="kizaClickCheckBox" style="width:24px; height:24px; border-radius:6px; border:2px solid #38bdf8; background:rgba(15,23,42,0.7); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:15px; flex-shrink:0; transition:all 0.2s ease;"></div>
-                    <div style="display:flex; flex-direction:column;">
-                        <span id="kizaClickCaptchaTitle" style="font-size:12.5px; font-weight:700; color:var(--text-main);">I am human — Click to verify</span>
-                        <span id="kizaClickCaptchaSub" style="font-size:10.5px; color:var(--text-muted);">Required for Google &amp; Gmail sign-in</span>
-                    </div>
-                </div>
-                <button type="button" class="chip-btn" style="width:auto; padding:5px 9px; font-size:12px; flex-shrink:0;" title="New Verification Challenge" onclick="resetKizaClickCaptcha(true)">🔄</button>
-            </div>
-        `;
-
-        if (authModal) {
-            const obs = new MutationObserver(() => {
-                if (authModal.style.display !== 'none' && !kizaClickChallengeToken && !kizaVerifiedCaptchaToken) {
-                    resetKizaClickCaptcha(true);
-                }
-            });
-            obs.observe(authModal, { attributes: true, attributeFilter: ['style', 'class'] });
-        }
-    }
-
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountClickCaptchaWidget);
-    else mountClickCaptchaWidget();
 })();
 
 // ==========================================================
@@ -310,7 +176,6 @@ let kizaContinuityState = {
 };
 
 function getActiveStudioDraftContext() {
-    // Pro Studio modal removed; continuity handles all inline file edits purely via chat prompts
     return null;
 }
 
