@@ -1,11 +1,208 @@
 // ==========================================================
-// KIZA v12.0 — CONCURRENT MULTI-CHAT ENGINE, HOLD MENU & SAVED-CHAT REPLAY
+// KIZA v12.1 — BOOT LOADER, WI-FI DIAGNOSTICS, CONCURRENT MULTI-CHAT & HOLD MENU
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-fetch(`${SERVER_URL}/health`).catch(() => {});
+// ==========================================================
+// 0. KIZA STARTUP BOOT SCREEN, WI-FI CHECK & FEATURE PRELOADER
+// ==========================================================
+let kizaBootRunning = false;
+let kizaBootCompleted = false;
+
+function setBootStepState(stepId, stateClass, labelText) {
+    const row = document.getElementById(stepId);
+    if (!row) return;
+    row.classList.remove('ok', 'warn', 'err');
+    if (stateClass) row.classList.add(stateClass);
+    const st = row.querySelector('.boot-step-state');
+    if (st) st.innerHTML = labelText;
+}
+
+function setBootProgress(pct, statusText = null) {
+    const fill = document.getElementById('bootProgressFill');
+    const st = document.getElementById('bootStatusText');
+    if (fill) fill.style.width = `${Math.min(100, Math.max(5, pct))}%`;
+    if (statusText && st) st.innerText = statusText;
+}
+
+function setBootWifiBadge(text, mode = "info") {
+    const badge = document.getElementById('bootWifiBadge');
+    if (!badge) return;
+    const palette = {
+        info: { bg: "rgba(56,189,248,0.14)", br: "rgba(56,189,248,0.4)", col: "#38bdf8" },
+        ok:   { bg: "rgba(16,185,129,0.14)", br: "rgba(16,185,129,0.45)", col: "#34d399" },
+        warn: { bg: "rgba(245,158,11,0.14)", br: "rgba(245,158,11,0.45)", col: "#fbbf24" },
+        err:  { bg: "rgba(239,68,68,0.16)", br: "rgba(239,68,68,0.5)", col: "#f87171" }
+    }[mode] || { bg: "rgba(56,189,248,0.14)", br: "rgba(56,189,248,0.4)", col: "#38bdf8" };
+    badge.style.background = palette.bg;
+    badge.style.borderColor = palette.br;
+    badge.style.color = palette.col;
+    badge.innerText = text;
+}
+
+function showBootWifiError(messageStr) {
+    const box = document.getElementById('bootErrorBox');
+    const msg = document.getElementById('bootErrorMsg');
+    if (msg) msg.innerText = messageStr;
+    if (box) box.style.display = "flex";
+}
+
+function dismissKizaBootScreen() {
+    const screen = document.getElementById('kizaBootScreen');
+    if (screen) screen.classList.add('boot-hidden');
+    kizaBootCompleted = true;
+}
+
+async function fetchHealthWithTimeout(timeoutMs = 18000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const t0 = performance.now();
+    try {
+        const rawFn = (typeof window.__kizaRawFetch === "function") ? window.__kizaRawFetch : fetch;
+        const res = await rawFn(`${SERVER_URL}/health`, { cache: "no-store", signal: ctrl.signal });
+        const rttMs = Math.max(10, Math.round(performance.now() - t0));
+        if (!res.ok) return { ok: false, rttMs, status: res.status, data: null };
+        const data = await res.json().catch(() => null);
+        return { ok: true, rttMs, status: res.status, data };
+    } catch (e) {
+        return { ok: false, rttMs: Math.round(performance.now() - t0), error: e.name === "AbortError" ? "Timeout" : e.message };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function runKizaStartupBootSequence() {
+    if (kizaBootRunning) return;
+    kizaBootRunning = true;
+
+    const screen = document.getElementById('kizaBootScreen');
+    const errBox = document.getElementById('bootErrorBox');
+    if (screen) screen.classList.remove('boot-hidden');
+    if (errBox) errBox.style.display = "none";
+
+    setBootStepState('bootStepWifi', '', '<span class="boot-spinner-dot"></span>');
+    setBootStepState('bootStepServer', '', 'Waiting');
+    setBootStepState('bootStepEngines', '', 'Waiting');
+    setBootStepState('bootStepSecurity', '', 'Waiting');
+    setBootProgress(12, "Checking Wi-Fi & internet connection...");
+    setBootWifiBadge("📶 Checking Wi-Fi & network quality...", "info");
+
+    // Step 1: Wi-Fi & Browser Network Diagnostics
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+    const effType = conn?.effectiveType ? String(conn.effectiveType).toUpperCase() : "";
+    const downlinkMbps = typeof conn?.downlink === "number" && conn.downlink > 0 ? conn.downlink : null;
+    const estRtt = typeof conn?.rtt === "number" && conn.rtt > 0 ? conn.rtt : null;
+    const isSlowLink = (effType === "SLOW-2G" || effType === "2G" || (downlinkMbps !== null && downlinkMbps < 1.0) || (estRtt !== null && estRtt > 900));
+
+    if (!navigator.onLine) {
+        setBootStepState('bootStepWifi', 'err', '✕ Offline');
+        setBootWifiBadge("📴 No Wi-Fi / Internet Detected", "err");
+        setBootProgress(20, "Wi-Fi is disconnected.");
+        showBootWifiError("Your device appears to be offline. Turn on Wi-Fi or mobile data, then tap Retry Connection — or continue in Offline Cache Mode.");
+        kizaBootRunning = false;
+        return;
+    }
+
+    const netMeta = [effType, downlinkMbps ? `${downlinkMbps} Mbps` : ""].filter(Boolean).join(" • ");
+    if (isSlowLink) {
+        setBootStepState('bootStepWifi', 'warn', `⚠️ Slow (${netMeta || 'Weak'})`);
+        setBootWifiBadge(`⚠️ Weak Wi-Fi Detected${netMeta ? ' (' + netMeta + ')' : ''}`, "warn");
+    } else {
+        setBootStepState('bootStepWifi', 'ok', `✓ ${netMeta || 'Connected'}`);
+        setBootWifiBadge(`📶 Wi-Fi Connected${netMeta ? ' • ' + netMeta : ''}`, "info");
+    }
+
+    // Step 2: Wake & Verify KIZA Brain Server (/health)
+    setBootProgress(38, "Connecting to KIZA Brain & checking latency...");
+    setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Waking');
+
+    let healthRes = await fetchHealthWithTimeout(16000);
+    if (!healthRes.ok && navigator.onLine) {
+        setBootProgress(50, "Server waking from sleep — retrying...");
+        setBootStepState('bootStepServer', 'warn', '<span class="boot-spinner-dot"></span> Retry 2/2');
+        healthRes = await fetchHealthWithTimeout(22000);
+    }
+
+    if (!healthRes.ok) {
+        setBootStepState('bootStepServer', 'err', '✕ Unreachable');
+        setBootWifiBadge("⚠️ Wi-Fi / Server Connection Issue", "err");
+        setBootProgress(55, "Could not reach KIZA server.");
+        showBootWifiError(
+            "Unable to reach KIZA Brain. Please check if your Wi-Fi has internet access or if the Render server is still booting, then tap Retry Connection."
+        );
+        kizaBootRunning = false;
+        return;
+    }
+
+    const pingEl = document.getElementById('pingHudPill');
+    if (pingEl) pingEl.innerText = `⚡ ${healthRes.rttMs}ms`;
+
+    if (healthRes.rttMs > 2800 || isSlowLink) {
+        setBootStepState('bootStepServer', 'warn', `⚠️ ${healthRes.rttMs}ms (Slow)`);
+        setBootWifiBadge(`⚠️ High Latency Wi-Fi (${healthRes.rttMs}ms) — May load slowly`, "warn");
+    } else {
+        setBootStepState('bootStepServer', 'ok', `✓ Online (${healthRes.rttMs}ms)`);
+        setBootWifiBadge(`📶 Wi-Fi Healthy • ${healthRes.rttMs}ms`, "ok");
+    }
+
+    // Step 3: Load Required Client Engines & User Features
+    setBootProgress(72, "Loading Media, Document, Math & Voice engines...");
+    setBootStepState('bootStepEngines', '', '<span class="boot-spinner-dot"></span>');
+    try {
+        if (typeof mermaid !== "undefined") mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
+        if (window.speechSynthesis) window.speechSynthesis.getVoices();
+        checkUrlForSharedMiniApp();
+        applySettings();
+        renderCustomGemsBar();
+        voiceEnabled = (userSettings.voiceDefault === 'on');
+        updateVoiceUI();
+        initCamera();
+        setBootStepState('bootStepEngines', 'ok', '✓ Ready');
+    } catch (e) {
+        setBootStepState('bootStepEngines', 'warn', '✓ Core Ready');
+    }
+
+    // Step 4: Security Gate, Click CAPTCHA & Session Verification
+    setBootProgress(88, "Verifying security gate & session...");
+    setBootStepState('bootStepSecurity', '', '<span class="boot-spinner-dot"></span>');
+
+    const savedUser = localStorage.getItem('kiza_user');
+    const savedDB = localStorage.getItem('kiza_db');
+    const savedFace = localStorage.getItem('kiza_face');
+    const safeDB = (savedDB && savedDB !== "undefined") ? savedDB : resolveDBUser(savedUser || "");
+    const savedSig = localStorage.getItem('kiza_sig') || localStorage.getItem(getSessionSigStorageKey(safeDB));
+    const savedTokVer = parseInt(localStorage.getItem(getTokenVerStorageKey(safeDB)) || "1", 10) || 1;
+
+    if (savedUser && savedSig) {
+        const verified = await verifySessionWithServer(savedUser, savedTokVer, savedSig);
+        if (verified) {
+            completeLoginAfterVerification(
+                verified.username, verified.db_username, verified.role, savedFace,
+                false, "", null, verified.token_version, verified.session_sig,
+                Boolean(verified.has_face_embedding), Boolean(verified.require_face_on_login)
+            );
+            ensureAccountIsolation();
+            syncComposerJobStateUI();
+            setBootStepState('bootStepSecurity', 'ok', '✓ Signed In');
+        } else {
+            forceLogout();
+            const errBoxAuth = document.getElementById('authError');
+            if (errBoxAuth) { errBoxAuth.style.color = "var(--danger)"; errBoxAuth.innerText = "Session expired or invalid. Please sign in."; }
+            if (typeof resetKizaClickCaptcha === "function") await resetKizaClickCaptcha(true);
+            setBootStepState('bootStepSecurity', 'ok', '✓ Gate Ready');
+        }
+    } else {
+        if (savedUser) forceLogout();
+        if (typeof resetKizaClickCaptcha === "function") await resetKizaClickCaptcha(true);
+        setBootStepState('bootStepSecurity', 'ok', '✓ CAPTCHA Ready');
+    }
+
+    setBootProgress(100, "All KIZA systems ready!");
+    kizaBootRunning = false;
+    setTimeout(() => dismissKizaBootScreen(), 380);
+}
 
 // ==========================================================
 // 1. CONCURRENT MULTI-CHAT STATE & ACCOUNT ISOLATION
@@ -84,7 +281,6 @@ function syncComposerJobStateUI() {
 function ensureAccountIsolation() {
     const curScope = getAccountScopeKey();
     if (lastActiveAccountScope && lastActiveAccountScope !== curScope) {
-        // Detach previous account's active DOM without cancelling its background server saves
         const logBox = document.getElementById('actionLog');
         if (logBox && currentSessionId) {
             const oldBucket = getOrCreateSessionDomBucket(currentSessionId, lastActiveAccountScope);
@@ -117,9 +313,21 @@ function ensureAccountIsolation() {
 (function initOfflineCacheMonitor() {
     function updateOnlineStatus() {
         const banner = document.getElementById('offlineBanner');
+        const pingEl = document.getElementById('pingHudPill');
         if (banner) banner.style.display = navigator.onLine ? "none" : "block";
+        if (pingEl && !navigator.onLine) {
+            pingEl.innerText = "📴 No Wi-Fi";
+            pingEl.style.color = "var(--danger)";
+        } else if (pingEl && navigator.onLine && pingEl.innerText.includes("No Wi-Fi")) {
+            pingEl.innerText = "⚡ Online";
+            pingEl.style.color = "var(--success)";
+        }
     }
-    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('online', () => {
+        updateOnlineStatus();
+        if (!kizaBootCompleted) runKizaStartupBootSequence();
+        else if (currentUser && currentUser !== "Guest" && !wsConnected) initWebSocket();
+    });
     window.addEventListener('offline', updateOnlineStatus);
     window.addEventListener('DOMContentLoaded', updateOnlineStatus);
 })();
@@ -195,9 +403,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v12.0",
-        title: "Click CAPTCHA, Gmail OTP Auth, Hold Menu & Concurrent Multi-Chat",
-        description: "Replaced text CAPTCHA with Click-to-Verify on every login (including Google Sign-In), switched accounts to Gmail-only with 6-digit email verification codes, added Hold/Right-Click sidebar menu (Pin/Delete), upgraded to concurrent background multi-chat generation, and sharpened HD images & videos.",
+        version: "v12.1",
+        title: "Startup Wi-Fi Boot Loader, Inline Files & Character-Accurate FLUX",
+        description: "Added startup loading screen with live Wi-Fi diagnostics, removed Pro Studio dropdowns so every PPTX/PDF/DOCX/XLSX renders inline in chat with prompt-only editing, upgraded FLUX.1-schnell to 8-step character blueprints, Click CAPTCHA on every login, Gmail OTP auth, and concurrent multi-chat.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -316,7 +524,7 @@ function extractFriendlyAssistantMessage(fullText) {
     if (introMatch) return introMatch[1].trim();
     if (/SLIDE\s*1\s*:|PAGE\s*1\s*:|SUBTITLE:|KPI:|SECTION:|SHEET:|TABLE_HEADER:/i.test(cleaned)) {
         const beforeTags = cleaned.split(/SLIDE\s*1\s*:|PAGE\s*1\s*:|SUBTITLE:|KPI:|SECTION:|SHEET:|TABLE_HEADER:/i)[0].trim();
-        return beforeTags || "I've compiled your file and opened it in KIZA Pro Studio!";
+        return beforeTags || "Your file is ready below — just prompt me in chat to edit anything!";
     }
     return cleaned || (fullText.includes("```") ? "Your interactive module is ready below!" : "");
 }
@@ -563,23 +771,14 @@ function toggleMobileSidebar(forceOpen) {
 
 function getPinnedStorageKey() { return `kiza_pinned_msgs_${getAccountScopeKey()}`; }
 function getPinnedChatsStorageKey() { return `kiza_pinned_chats_${getAccountScopeKey()}`; }
-
-function getPinnedChatSessionIds() {
-    return safeGetJSON(getPinnedChatsStorageKey(), []);
-}
-
-function isChatSessionPinned(sessionId) {
-    return getPinnedChatSessionIds().includes(sessionId);
-}
+function getPinnedChatSessionIds() { return safeGetJSON(getPinnedChatsStorageKey(), []); }
+function isChatSessionPinned(sessionId) { return getPinnedChatSessionIds().includes(sessionId); }
 
 function togglePinChatSession(sessionId) {
     if (!sessionId) return;
     let list = getPinnedChatSessionIds();
-    if (list.includes(sessionId)) {
-        list = list.filter(id => id !== sessionId);
-    } else {
-        list.unshift(sessionId);
-    }
+    if (list.includes(sessionId)) list = list.filter(id => id !== sessionId);
+    else list.unshift(sessionId);
     safeSetItem(getPinnedChatsStorageKey(), JSON.stringify(list.slice(0, 40)));
     refreshSidebarChatSessions();
 }
@@ -591,8 +790,7 @@ function openChatContextMenu(sessionId, clientX, clientY) {
     if (!ctx || !pinBtn || !delBtn) return;
 
     activeContextSessionId = sessionId;
-    const pinned = isChatSessionPinned(sessionId);
-    pinBtn.innerText = pinned ? "📌 Unpin Chat" : "📌 Pin Chat";
+    pinBtn.innerText = isChatSessionPinned(sessionId) ? "📌 Unpin Chat" : "📌 Pin Chat";
 
     pinBtn.onclick = (e) => {
         e.stopPropagation();
@@ -609,10 +807,8 @@ function openChatContextMenu(sessionId, clientX, clientY) {
 
     ctx.style.display = "flex";
     const menuW = 185, menuH = 92;
-    const x = Math.min(window.innerWidth - menuW - 10, Math.max(10, clientX));
-    const y = Math.min(window.innerHeight - menuH - 10, Math.max(10, clientY));
-    ctx.style.left = `${x}px`;
-    ctx.style.top = `${y}px`;
+    ctx.style.left = `${Math.min(window.innerWidth - menuW - 10, Math.max(10, clientX))}px`;
+    ctx.style.top = `${Math.min(window.innerHeight - menuH - 10, Math.max(10, clientY))}px`;
     playTacticalSFX("click");
 }
 
@@ -678,7 +874,6 @@ async function refreshSidebarChatSessions() {
         sessionsList = safeGetJSON(cacheKey, []);
     }
 
-    // Include any active brand-new local chat currently running in background even before DB lists it
     const acctPrefix = `${getAccountScopeKey()}::`;
     activeSessionJobs.forEach((job, scopedKey) => {
         if (!scopedKey.startsWith(acctPrefix)) return;
@@ -694,11 +889,7 @@ async function refreshSidebarChatSessions() {
     }
 
     const pinnedIds = getPinnedChatSessionIds();
-    sessionsList.sort((a, b) => {
-        const aPin = pinnedIds.includes(a.id) ? 1 : 0;
-        const bPin = pinnedIds.includes(b.id) ? 1 : 0;
-        return bPin - aPin;
-    });
+    sessionsList.sort((a, b) => (pinnedIds.includes(b.id) ? 1 : 0) - (pinnedIds.includes(a.id) ? 1 : 0));
 
     container.innerHTML = "";
     sessionsList.slice(0, 26).forEach(s => {
@@ -712,44 +903,23 @@ async function refreshSidebarChatSessions() {
         const iconPrefix = isRunning ? "⏳" : (isPinned ? "📌" : "💬");
         row.innerHTML = `<span class="sidebar-chat-title" style="flex:1;">${iconPrefix} ${escapeHtml(s.title || 'Chat')}</span>${isRunning ? '<span style="font-size:9.5px; font-weight:800; color:var(--accent-primary); margin-left:4px;">LIVE</span>' : ''}`;
 
-        let holdTimer = null;
-        let longPressed = false;
-        let pressX = 0, pressY = 0;
-
-        const clearHold = () => {
-            if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-        };
+        let holdTimer = null, longPressed = false, pressX = 0, pressY = 0;
+        const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
 
         row.addEventListener('pointerdown', (ev) => {
             if (ev.button === 2) return;
-            longPressed = false;
-            pressX = ev.clientX;
-            pressY = ev.clientY;
+            longPressed = false; pressX = ev.clientX; pressY = ev.clientY;
             clearHold();
-            holdTimer = setTimeout(() => {
-                longPressed = true;
-                openChatContextMenu(s.id, pressX, pressY);
-            }, 460);
+            holdTimer = setTimeout(() => { longPressed = true; openChatContextMenu(s.id, pressX, pressY); }, 460);
         });
         row.addEventListener('pointermove', (ev) => {
-            if (holdTimer && (Math.abs(ev.clientX - pressX) > 10 || Math.abs(ev.clientY - pressY) > 10)) {
-                clearHold();
-            }
+            if (holdTimer && (Math.abs(ev.clientX - pressX) > 10 || Math.abs(ev.clientY - pressY) > 10)) clearHold();
         });
         row.addEventListener('pointerup', clearHold);
         row.addEventListener('pointercancel', clearHold);
         row.addEventListener('pointerleave', clearHold);
-
-        row.addEventListener('contextmenu', (ev) => {
-            ev.preventDefault();
-            clearHold();
-            openChatContextMenu(s.id, ev.clientX, ev.clientY);
-        });
-
-        row.addEventListener('click', () => {
-            if (longPressed) { longPressed = false; return; }
-            loadSessionDirectlyFromSidebar(s.id);
-        });
+        row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); clearHold(); openChatContextMenu(s.id, ev.clientX, ev.clientY); });
+        row.addEventListener('click', () => { if (longPressed) { longPressed = false; return; } loadSessionDirectlyFromSidebar(s.id); });
 
         container.appendChild(row);
     });
@@ -766,11 +936,9 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
         return;
     }
 
-    // Park current chat's live DOM so any running generation keeps streaming uninterrupted!
     parkCurrentSessionDom();
     currentSessionId = sessionId;
 
-    // If this chat is already alive in memory (e.g. generating in background or recently visited), restore its live DOM directly!
     if (restoreSessionDomIfCached(sessionId)) {
         syncComposerJobStateUI();
         refreshSidebarChatSessions();
@@ -782,8 +950,7 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
     syncComposerJobStateUI();
 
     const targetAccount = getAccountScopeKey();
-    let historyArr = [];
-    let mediaMap = {};
+    let historyArr = [], mediaMap = {};
     try {
         const data = await (await fetch(`${SERVER_URL}/api/history/messages?session_id=${encodeURIComponent(sessionId)}&target_user=${encodeURIComponent(targetAccount)}`)).json();
         if (data.success && Array.isArray(data.history)) {
@@ -842,7 +1009,7 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
                         if ((fExt === "pdf" || fExt === "pptx") && typeof preloadAllQueryImagesInContent === "function") {
                             preloadAllQueryImagesInContent(rawMsg).catch(() => {});
                         }
-                        renderInChatVisualFileCard(fExt, fTopic, rawMsg, null, fTheme, fTheme === "movie_theater" ? "movie_theater" : "infographic", sessionId);
+                        renderInChatVisualFileCard(fExt, fTopic, rawMsg, null, fTheme, fTheme === "movie_theater" ? "movie_theater" : "infographic", sessionId, false);
                     }
                 }
 
@@ -864,11 +1031,8 @@ async function deleteSidebarSessionItem(sessionId) {
     const acctKey = getAccountScopeKey();
     const scopedKey = makeScopedSessionKey(sessionId, acctKey);
 
-    // Abort if this specific chat had a running job
     const job = activeSessionJobs.get(scopedKey);
-    if (job?.abortController) {
-        try { job.abortController.abort(); } catch (e) {}
-    }
+    if (job?.abortController) { try { job.abortController.abort(); } catch (e) {} }
     activeSessionJobs.delete(scopedKey);
     sessionDomBuckets.delete(scopedKey);
 
@@ -892,14 +1056,11 @@ async function deleteSidebarSessionItem(sessionId) {
     refreshSidebarChatSessions();
 }
 
-async function clearCurrentActiveChatPermanently() {
-    await deleteSidebarSessionItem(currentSessionId);
-}
+async function clearCurrentActiveChatPermanently() { await deleteSidebarSessionItem(currentSessionId); }
 
 function startNewSession() {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
     ensureAccountIsolation();
-    // Keep any currently generating chat alive in the background!
     parkCurrentSessionDom();
     currentSessionId = generateSessionId();
     clearImageAttachment();
@@ -1042,7 +1203,8 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF PART 3 (app.js TOP HALF) — PASTE PART 4 DIRECTLY BELOW THIS LINE ===// ==========================================================
+// === END OF FRONTEND PART 3A (app.js TOP HALF) — PASTE PART 3B DIRECTLY BELOW THIS LINE ===
+// ==========================================================
 // 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
 function getNotifStorageKey(dbUser = currentDBUser) { return `kiza_notifs_v2_${(dbUser && dbUser !== "undefined") ? dbUser : resolveDBUser(currentUser)}`; }
@@ -1428,7 +1590,7 @@ function handleServerStatusPayload(data) {
     if (!data) return;
     if (data.type === "pong" && wsLastPingSent > 0) {
         const p = document.getElementById('pingHudPill');
-        if (p) p.innerText = `⚡ ${Math.max(12, Math.round(performance.now() - wsLastPingSent))}ms`;
+        if (p) { p.innerText = `⚡ ${Math.max(12, Math.round(performance.now() - wsLastPingSent))}ms`; p.style.color = "var(--success)"; }
     }
     if (data.ip_banned) { forceLogout(); showNotification("Temporarily Banned", data.reason || "Access restricted.", true, { skipStore: true }); return; }
     if (data.revoked_device_id && data.revoked_device_id === CURRENT_DEVICE_ID) { forceLogout(); showNotification("Device Signed Out", "Session revoked.", true, { skipStore: true }); return; }
@@ -1453,7 +1615,7 @@ function handleServerStatusPayload(data) {
 }
 
 function initWebSocket() {
-    if (currentUser === "Guest" || !currentSessionSig) return;
+    if (currentUser === "Guest" || !currentSessionSig || !navigator.onLine) return;
     ensureAccountIsolation();
     syncNotificationsFromServer(true);
     if (ws) { try { ws.onclose = null; ws.close(); } catch (e) {} }
@@ -1471,7 +1633,7 @@ function initWebSocket() {
         ws.onclose = (ev) => {
             wsConnected = false;
             if (wsPingTimer) clearInterval(wsPingTimer);
-            if (ev.code !== 1008 && currentUser !== "Guest" && currentSessionSig) setTimeout(initWebSocket, 5000);
+            if (ev.code !== 1008 && currentUser !== "Guest" && currentSessionSig && navigator.onLine) setTimeout(initWebSocket, 5000);
         };
         ws.onerror = () => { wsConnected = false; };
     } catch (e) { wsConnected = false; }
@@ -1510,7 +1672,7 @@ function checkAndRenderLiveCallMinutes() {
 }
 
 // ==========================================================
-// 9. CONCURRENT MULTI-CHAT STREAMER & ZERO-TRUST GUARD
+// 9. CONCURRENT MULTI-CHAT STREAMER, AUTO-RETRY & INLINE FILES
 // ==========================================================
 const SLASH_COMMANDS_CATALOG = [
     { cmd: "/help", desc: "Open Official Guide PDF & manifest", maxRank: 5 },
@@ -1526,9 +1688,9 @@ const SLASH_COMMANDS_CATALOG = [
     { cmd: "/lockdown ", desc: "Lockdown: /lockdown [reason]", maxRank: 4 },
     { cmd: "/banip ", desc: "Timed IP ban: /banip [ip] [1h|24h|perm]", maxRank: 3 },
     { cmd: "/unban ", desc: "Unban user/IP: /unban [user|ip|all]", maxRank: 3 },
-    { cmd: "/giverank ", desc: "Set role: /giverank [user] [role]", maxRank: 3 },
+    { cmd: "/giverank ", desc: "Set role: /giverank [email] [role]", maxRank: 3 },
     { cmd: "/purgelog", desc: "View user removal logs", maxRank: 3 },
-    { cmd: "/purge ", desc: "Remove user: /purge [user] | [pin]", maxRank: 3 },
+    { cmd: "/purge ", desc: "Remove user: /purge [email] | [pin]", maxRank: 3 },
     { cmd: "/whitelistip ", desc: "Whitelist Owner IP", maxRank: 2 },
     { cmd: "/removelock", desc: "Lift system lockdown", maxRank: 2 },
     { cmd: "/clearthreats", desc: "Clear all security logs", maxRank: 2 },
@@ -1694,6 +1856,25 @@ function executeAIActionTags(r) {
     if (r.includes("[ACTION:NEW_CHAT]")) startNewSession();
 }
 
+async function fetchWithTransientRetry(url, fetchInit, onRetryCb = null) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const resp = await fetch(url, fetchInit);
+            if ([502, 503, 504].includes(resp.status) && attempt === 0 && !fetchInit.signal?.aborted) {
+                if (typeof onRetryCb === "function") onRetryCb();
+                await new Promise(r => setTimeout(r, 1200));
+                continue;
+            }
+            return resp;
+        } catch (err) {
+            if (err.name === "AbortError" || attempt === 1) throw err;
+            if (typeof onRetryCb === "function") onRetryCb();
+            await new Promise(r => setTimeout(r, 1200));
+        }
+    }
+    throw new Error("Connection failed after retry.");
+}
+
 async function submitCommand(opts = {}) {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
     ensureAccountIsolation();
@@ -1711,6 +1892,11 @@ async function submitCommand(opts = {}) {
     if (!rawText && (attachedImageBase64 || attachedImageExtractedContext)) rawText = "Analyze and summarize this attached file.";
     if (!rawText || activeSessionJobs.has(jobScopedKey)) return;
 
+    if (!navigator.onLine) {
+        showNotification("No Wi-Fi Connection", "Please reconnect to Wi-Fi or mobile data to message KIZA.", true, { skipStore: true });
+        return;
+    }
+
     if ((rawText.toLowerCase() === "/purge" || rawText.toLowerCase().startsWith("/purge ")) && !rawText.includes("|") && !/\d{4,8}$/.test(rawText.trim())) {
         const possibleTarget = rawText.slice(6).trim();
         inputField.value = "";
@@ -1719,7 +1905,6 @@ async function submitCommand(opts = {}) {
         return;
     }
 
-    const studioDraftCtx = (typeof getActiveStudioDraftContext === "function") ? getActiveStudioDraftContext() : null;
     inputField.value = "";
     if (isScanningAttachment && attachmentScanPromise) {
         document.getElementById('uiStatus').innerText = "Scanning file...";
@@ -1752,13 +1937,11 @@ async function submitCommand(opts = {}) {
         logAction(`[${cleanSpeaker}]: ${displayUserCmd}`, jobSessionId);
         if (lastUploadedDocumentContext && /(this pdf|this doc|this word|this excel|attached|same format|edit page)/i.test(rawText)) {
             text = `${text}\n\n${lastUploadedDocumentContext}\n[FORMAT INSTRUCTION: Copy and preserve the exact format of the uploaded document!]`;
-        } else if (!studioDraftCtx && lastCompiledFileCache && !text.startsWith("/") && /\b(revise|change\s+format|change\s+background|change\s+theme|edit\s+page|update\s+it|make\s+it\s+\d+\s+pages|movie\s*theat)/i.test(rawText)) {
-            text = `Make a ${lastCompiledFileCache.ext.toUpperCase()} on ${lastCompiledFileCache.topic}: ${rawText}\n\n[CURRENT DOCUMENT DRAFT TO REVISE:\n${lastCompiledFileCache.rawContent.slice(0, 3500)}]`;
         }
     }
 
     const pageMatch = rawText.match(/\b(\d+)\s+(pages|page|slides|slide)\b/i);
-    if (pageMatch) text += `\n[FORMAT INSTRUCTION: Generate ALL ${pageMatch[1]} distinct 'PAGE N:' sections without stopping early.]`;
+    if (pageMatch) text += `\n[FORMAT INSTRUCTION: Generate ALL ${pageMatch[1]} distinct sections without stopping early.]`;
 
     if (!text.startsWith("/") && isLocationOrLocalWeatherQuery(rawText) && cachedLat !== null && cachedLon !== null) {
         text += `\n\n[LIVE USER GPS & REAL-TIME WEATHER TELEMETRY: (${cachedLat.toFixed(4)}, ${cachedLon.toFixed(4)}) | Location = ${cachedClientCityName || 'Current GPS'} | Weather = ${cachedClientWeatherSummary || 'Clear'}]`;
@@ -1813,7 +1996,7 @@ async function submitCommand(opts = {}) {
         personality: selectedPersona,
         session_id: jobSessionId,
         human_confirmed: Boolean(opts.humanConfirmed),
-        studio_context: studioDraftCtx,
+        studio_context: null,
         continuity_type: continuityPayload.continuity_type || null,
         continuity_image_base64: continuityPayload.continuity_image_base64 || null,
         continuity_doc_context: continuityPayload.continuity_doc_context || null,
@@ -1828,12 +2011,15 @@ async function submitCommand(opts = {}) {
     if (jobTokenSnap) reqHeaders["X-KIZA-Token"] = jobTokenSnap;
 
     try {
-        let response = await fetch(`${SERVER_URL}/api/chat/stream`, {
-            method: "POST",
-            headers: reqHeaders,
-            body: JSON.stringify(reqPayload),
-            signal: jobAbort.signal
-        });
+        let response = await fetchWithTransientRetry(
+            `${SERVER_URL}/api/chat/stream`,
+            { method: "POST", headers: reqHeaders, body: JSON.stringify(reqPayload), signal: jobAbort.signal },
+            () => {
+                const j = activeSessionJobs.get(jobScopedKey);
+                if (j) j.statusText = "Reconnecting...";
+                syncComposerJobStateUI();
+            }
+        );
 
         const ctype = (response.headers.get("content-type") || "").toLowerCase();
         if (response.ok && ctype.includes("application/json")) {
@@ -1897,7 +2083,10 @@ async function submitCommand(opts = {}) {
         }
 
         if (!stripSlashesFromText(accumulatedText).trim()) {
-            let syncRes = await fetch(`${SERVER_URL}/api/chat`, { method: "POST", headers: reqHeaders, body: JSON.stringify(reqPayload), signal: jobAbort.signal });
+            let syncRes = await fetchWithTransientRetry(
+                `${SERVER_URL}/api/chat`,
+                { method: "POST", headers: reqHeaders, body: JSON.stringify(reqPayload), signal: jobAbort.signal }
+            );
             if (syncRes.ok) {
                 let syncData = await syncRes.json();
                 accumulatedText = syncData.reply || ""; isStreamError = Boolean(syncData.is_error);
@@ -1950,25 +2139,11 @@ async function submitCommand(opts = {}) {
                 await prepareAndPreviewUniversalFile(fileExt, fileTopic, accumulatedText, currentAttachedImg, fileTheme, layoutToUse, jobSessionId);
             } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64 && !serverGeneratedVidFrames) {
                 await prepareAndPreviewUniversalFile(clientFileIntent.ext, clientFileIntent.topic, accumulatedText, currentAttachedImg, clientFileIntent.styleTheme, clientFileIntent.layoutFormat, jobSessionId);
-            } else if (studioDraftCtx && viewingNow && lastCompiledFileCache && document.getElementById('filePreviewModal')?.style.display === 'flex' && !isStreamError) {
-                lastCompiledFileCache.rawContent = accumulatedText;
-                const themeMatch = rawText.match(/\b(movie\s*theat|black|light|blue|purple|green|red|gold)\b/i);
-                if (themeMatch) {
-                    const mapT = { movie: "movie_theater", black: "black", light: "light", blue: "blue", purple: "purple", green: "green", red: "red", gold: "gold" };
-                    const k = Object.keys(mapT).find(x => themeMatch[0].toLowerCase().includes(x));
-                    if (k) lastCompiledFileCache.styleTheme = mapT[k];
-                }
-                openFilePreviewModal();
             }
 
             if (/```mermaid/i.test(accumulatedText)) await extractAndRenderMermaidBlocks(accumulatedText, jobSessionId);
             if (accumulatedText.includes("[CHART_DATA]")) extractAndRenderChartBlocks(accumulatedText, jobSessionId);
-            if (accumulatedText.includes("```")) {
-                extractAndRenderCodeBlocks(accumulatedText, jobSessionId);
-                if (studioDraftCtx && viewingNow && document.getElementById('codeSandboxModal')?.style.display === 'flex' && generatedCodeSnippetsStore.length > 0) {
-                    openCodeSandboxByIndex(generatedCodeSnippetsStore.length - 1);
-                }
-            }
+            if (accumulatedText.includes("```")) extractAndRenderCodeBlocks(accumulatedText, jobSessionId);
             if (accumulatedText.includes("[QUIZ_DATA]")) extractAndRenderInteractiveQuiz(accumulatedText, jobSessionId);
 
             if (viewingNow) executeAIActionTags(accumulatedText);
@@ -2003,15 +2178,16 @@ async function submitCommand(opts = {}) {
             streamEntry.appendChild(stopBadge);
             return;
         }
-        kizaSpan.textContent = `[Error]: ${error.message}`;
+        const wifiHint = !navigator.onLine ? "Wi-Fi disconnected. Check your connection." : error.message;
+        kizaSpan.textContent = `[Connection Error]: ${wifiHint}`;
         if (isViewingThisJob()) {
-            showNotification("Connection Error", error.message, true, { category: "error" });
+            showNotification("Connection Error", wifiHint, true, { category: "error" });
         }
     }
 }
 
 // ==========================================================
-// 10. EVENT LISTENERS, DRAG-DROP & STARTUP SESSION CHECK
+// 10. EVENT LISTENERS, DRAG-DROP & STARTUP BOOT LAUNCHER
 // ==========================================================
 window.addEventListener('paste', (e) => {
     if (isPinLocked || currentUser === "Guest") return;
@@ -2029,14 +2205,6 @@ window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null || e.
 window.addEventListener('drop', (e) => { e.preventDefault(); document.getElementById('dragDropOverlay').style.display = "none"; if (!isPinLocked && currentUser !== "Guest" && e.dataTransfer?.files?.length) processAttachedImageFileObject(e.dataTransfer.files[0], e.dataTransfer.files[0].name); });
 
 window.addEventListener('DOMContentLoaded', async () => {
-    if (typeof mermaid !== "undefined") mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
-    checkUrlForSharedMiniApp();
-    applySettings();
-    renderCustomGemsBar();
-    voiceEnabled = (userSettings.voiceDefault === 'on');
-    updateVoiceUI();
-    initCamera();
-
     document.getElementById('textInput')?.addEventListener("input", function() { handleSlashAutocomplete(this); });
     document.getElementById('textInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter" && !isSessionJobRunning(currentSessionId)) submitCommand(); });
     document.getElementById('authUser')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
@@ -2047,30 +2215,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('pinGateInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitPinGate(); });
     document.getElementById('broadcastMsgInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitBroadcastModal(); });
 
-    const savedUser = localStorage.getItem('kiza_user');
-    const savedDB = localStorage.getItem('kiza_db');
-    const savedFace = localStorage.getItem('kiza_face');
-    const safeDB = (savedDB && savedDB !== "undefined") ? savedDB : resolveDBUser(savedUser || "");
-    const savedSig = localStorage.getItem('kiza_sig') || localStorage.getItem(getSessionSigStorageKey(safeDB));
-    const savedTokVer = parseInt(localStorage.getItem(getTokenVerStorageKey(safeDB)) || "1", 10) || 1;
-
-    if (savedUser && savedSig) {
-        const errBox = document.getElementById('authError');
-        if (errBox) { errBox.style.color = "var(--accent-primary)"; errBox.innerText = "Verifying HMAC session..."; }
-        const verified = await verifySessionWithServer(savedUser, savedTokVer, savedSig);
-        if (verified) {
-            completeLoginAfterVerification(
-                verified.username, verified.db_username, verified.role, savedFace,
-                false, "", null, verified.token_version, verified.session_sig,
-                Boolean(verified.has_face_embedding), Boolean(verified.require_face_on_login)
-            );
-            ensureAccountIsolation();
-            syncComposerJobStateUI();
-        } else {
-            forceLogout();
-            if (errBox) { errBox.style.color = "var(--danger)"; errBox.innerText = "Session expired or invalid. Please sign in."; }
-        }
-    } else if (savedUser) {
-        forceLogout();
-    }
+    // Launch KIZA Boot Loader: checks Wi-Fi quality, wakes server, loads engines & verifies security gate
+    await runKizaStartupBootSequence();
 });
