@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.0 — CLICK CAPTCHA, GMAIL OTP, HD MEDIA & MULTI-CHAT STUDIO
+// KIZA v12.1 — CLICK CAPTCHA, GMAIL OTP, HD MEDIA & INLINE CHAT FILES
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -15,7 +15,6 @@ let generatedCodeSnippetsStore = [];
 const savedChatFileCacheStore = [];
 const activeChartInstances = {};
 const webImageCache = {};
-let isSplitStudioActive = false;
 
 // ==========================================================
 // 1. CLICK CAPTCHA (MANDATORY FOR GOOGLE SIGN-IN & GMAIL AUTH)
@@ -31,9 +30,7 @@ function isValidGmailAddress(emailStr) {
 
 function setGoogleSignInUnlocked(unlocked) {
     const lockOverlay = document.getElementById('googleCaptchaLockOverlay');
-    if (lockOverlay) {
-        lockOverlay.style.display = unlocked ? "none" : "flex";
-    }
+    if (lockOverlay) lockOverlay.style.display = unlocked ? "none" : "flex";
 }
 
 function pulseClickCaptchaPrompt() {
@@ -73,9 +70,7 @@ async function resetKizaClickCaptcha(autoLoad = true) {
     if (subEl) subEl.innerText = autoLoad ? "Preparing security challenge..." : "Click box to verify";
     if (card) card.style.borderColor = "rgba(56,189,248,0.45)";
 
-    if (autoLoad) {
-        await fetchNewClickCaptchaChallenge();
-    }
+    if (autoLoad) await fetchNewClickCaptchaChallenge();
 }
 
 async function fetchNewClickCaptchaChallenge() {
@@ -88,12 +83,14 @@ async function fetchNewClickCaptchaChallenge() {
             kizaClickChallengeToken = data.challenge_token;
             kizaCaptchaMountTime = Date.now();
             if (subEl) subEl.innerText = data.prompt || "Required for Google & Gmail sign-in";
+            return true;
         } else if (subEl) {
             subEl.innerText = "Tap 🔄 to refresh verification";
         }
     } catch (e) {
         if (subEl) subEl.innerText = "Server waking — tap 🔄 to retry";
     }
+    return false;
 }
 
 async function handleClickCaptchaBoxPress(ev) {
@@ -109,9 +106,7 @@ async function handleClickCaptchaBoxPress(ev) {
         if (!kizaClickChallengeToken) return;
     }
 
-    if (box) {
-        box.innerHTML = `<span style="display:inline-block; width:14px; height:14px; border:2px solid #38bdf8; border-top-color:transparent; border-radius:50%; animation:spinRing 0.7s linear infinite;"></span>`;
-    }
+    if (box) box.innerHTML = `<span style="display:inline-block; width:14px; height:14px; border:2px solid #38bdf8; border-top-color:transparent; border-radius:50%; animation:kizaBootSpin 0.7s linear infinite;"></span>`;
     if (titleEl) titleEl.innerText = "Verifying human click...";
 
     try {
@@ -181,7 +176,6 @@ async function sendGmailOtpCode() {
             body: JSON.stringify({ email, captcha_token: kizaVerifiedCaptchaToken })
         });
         const data = await res.json();
-        // Rotate Click CAPTCHA so the user completes a fresh verification for final account creation
         await resetKizaClickCaptcha(true);
 
         if (data && data.success) {
@@ -258,7 +252,6 @@ async function sendGmailOtpCode() {
                 payload.captcha_token = kizaVerifiedCaptchaToken;
                 init = { ...init, body: JSON.stringify(payload) };
 
-                // Consume token immediately so every login/Google login requires a fresh Click CAPTCHA
                 kizaVerifiedCaptchaToken = "";
                 const resp = await rawFetch(input, init);
                 resetKizaClickCaptcha(true);
@@ -294,7 +287,6 @@ async function sendGmailOtpCode() {
             });
             obs.observe(authModal, { attributes: true, attributeFilter: ['style', 'class'] });
         }
-        resetKizaClickCaptcha(true);
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountClickCaptchaWidget);
@@ -302,7 +294,7 @@ async function sendGmailOtpCode() {
 })();
 
 // ==========================================================
-// 2. UNIFIED CONTINUITY & FORMAT-CLONING STATE
+// 2. UNIFIED CONTINUITY & PROMPT-ONLY FILE CONTEXT
 // ==========================================================
 let kizaContinuityState = {
     type: null,
@@ -316,6 +308,11 @@ let kizaContinuityState = {
     docBlueprint: "",
     docRawContent: ""
 };
+
+function getActiveStudioDraftContext() {
+    // Pro Studio modal removed; continuity handles all inline file edits purely via chat prompts
+    return null;
+}
 
 function extractDocumentFormatBlueprint(rawText, ext = "pdf", title = "Document") {
     const clean = String(rawText || "");
@@ -337,7 +334,7 @@ function getActiveContinuityPayload() {
     if (!kizaContinuityState.type) return { continuity_type: null, continuity_image_base64: null, continuity_doc_context: null };
     let docCtx = null;
     if (["pdf", "docx", "xlsx", "pptx", "csv", "txt"].includes(kizaContinuityState.type)) {
-        docCtx = `ACTIVE CONTINUITY FILE (.${(kizaContinuityState.docExt || kizaContinuityState.type).toUpperCase()}) | TITLE: ${kizaContinuityState.title} | THEME: ${kizaContinuityState.docTheme} | LAYOUT: ${kizaContinuityState.docLayout}\n${kizaContinuityState.docBlueprint}\nCONTENT:\n${String(kizaContinuityState.docRawContent || '').slice(0, 4200)}`;
+        docCtx = `ACTIVE INLINE FILE (.${(kizaContinuityState.docExt || kizaContinuityState.type).toUpperCase()}) | TITLE: ${kizaContinuityState.title} | THEME: ${kizaContinuityState.docTheme} | LAYOUT: ${kizaContinuityState.docLayout}\n${kizaContinuityState.docBlueprint}\nCONTENT:\n${String(kizaContinuityState.docRawContent || '').slice(0, 4400)}`;
     } else if (kizaContinuityState.type === "video" && kizaContinuityState.videoMeta) {
         docCtx = `ACTIVE CONTINUITY VIDEO (${kizaContinuityState.title}) | Duration: ${kizaContinuityState.videoMeta.duration}s | Resolution: ${kizaContinuityState.videoMeta.width}x${kizaContinuityState.videoMeta.height} | Last Prompt: ${kizaContinuityState.lastPrompt}`;
     } else if (kizaContinuityState.type === "image") {
@@ -362,39 +359,8 @@ const THEME_PALETTES = {
     gold: { bgHex: "1C1605", cardHex: "2E2408", accentHex: "FBBF24", secHex: "F59E0B", textHex: "FFFFFF", subHex: "FDE68A", pdfHero: "linear-gradient(135deg, #451a03 0%, #d97706 100%)", pdfBar: "linear-gradient(90deg, #78350f 0%, #d97706 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#fffbeb", pdfAccent: "#b45309", pdfSec: "#d97706", pdfMuted: "#92400e" }
 };
 
-const FILE_TYPE_FORMATS = {
-    pdf: [
-        { value: "infographic", label: "📊 Infographic Dossier" },
-        { value: "magazine", label: "📰 Editorial Magazine" },
-        { value: "movie_theater", label: "🎬 Movie Theater Stage" },
-        { value: "academic", label: "📚 Academic / NCERT" },
-        { value: "exam_paper", label: "📝 CBSE Exam Paper" },
-        { value: "lab_manual", label: "🔬 Lab Practical File" },
-        { value: "minimal", label: "💼 Clean Minimalist" }
-    ],
-    docx: [
-        { value: "docx_report", label: "📘 Executive Word Report" },
-        { value: "docx_letter", label: "✉️ Formal Letter / Application" },
-        { value: "docx_assignment", label: "🎓 School Assignment / Essay" },
-        { value: "docx_resume", label: "📄 Resume / CV Layout" },
-        { value: "docx_minutes", label: "🗒️ Meeting Minutes" }
-    ],
-    xlsx: [
-        { value: "xlsx_budget", label: "💰 Financial Workbook (=SUM & =AVG)" },
-        { value: "xlsx_marksheet", label: "🎓 Student Marksheet (=SUM & =AVG)" },
-        { value: "xlsx_tracker", label: "📋 Project / Study Tracker" },
-        { value: "xlsx_comparison", label: "⚖️ Comparison Matrix" }
-    ],
-    pptx: [
-        { value: "pptx_cinematic", label: "🎬 Cinematic Widescreen" },
-        { value: "pptx_pitch", label: "🚀 Startup Pitch Deck" },
-        { value: "pptx_academic", label: "📚 Academic Lecture Deck" }
-    ],
-    csv: [{ value: "csv_raw", label: "📊 Clean Raw CSV Table" }]
-};
-
 // ==========================================================
-// 3. CLEAN HD IMAGE & MULTI-SCENE VIDEO STUDIO (MULTI-CHAT SAFE)
+// 3. CLEAN HD IMAGE & MULTI-SCENE VIDEO CARDS (MULTI-CHAT SAFE)
 // ==========================================================
 function downloadMediaUrlHelper(mediaUrl, filename) {
     if (!mediaUrl) return;
@@ -601,7 +567,7 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
 }
 
 // ==========================================================
-// 4. CLEAN PDF / DOCUMENT TEXT & CURRENCY SANITIZER
+// 4. DOCUMENT SANITIZER, TOPIC PARSER & MULTI-FILE ATTACHMENTS
 // ==========================================================
 function sanitizePdfText(rawStr) {
     let s = String(rawStr == null ? "" : rawStr);
@@ -614,77 +580,33 @@ function sanitizePdfText(rawStr) {
     return s.replace(/\$([^$\n]{1,70})\$/g, (_, inner) => inner.trim()).replace(/\s{2,}/g, ' ').trim();
 }
 
-// ==========================================================
-// 5. SPLIT-SCREEN STUDIO CONTROLLER
-// ==========================================================
-function toggleSplitStudioMode(forceState = null) {
-    isSplitStudioActive = (forceState !== null) ? Boolean(forceState) : !isSplitStudioActive;
-    document.body.classList.toggle('split-studio-open', isSplitStudioActive);
-    document.getElementById('filePreviewModal')?.classList.toggle('split-docked', isSplitStudioActive);
-    document.getElementById('codeSandboxModal')?.classList.toggle('split-docked', isSplitStudioActive);
-    const label = isSplitStudioActive ? "⛶ Full View" : "◧ Split View";
-    const docBtn = document.getElementById('splitDocBtn'), sandBtn = document.getElementById('splitSandboxBtn');
-    if (docBtn) docBtn.innerText = label;
-    if (sandBtn) sandBtn.innerText = label;
-    if (isSplitStudioActive) { document.getElementById('appSidebar')?.classList.add('collapsed'); document.getElementById('textInput')?.focus(); }
-}
-
-function getActiveStudioDraftContext() {
-    const fileModal = document.getElementById('filePreviewModal');
-    if (fileModal && fileModal.style.display === 'flex' && isSplitStudioActive && lastCompiledFileCache && !lastCompiledFileCache.isPreRenderedAuditHtml) {
-        return `ACTIVE DOCUMENT TYPE: .${lastCompiledFileCache.ext.toUpperCase()} | TOPIC: ${lastCompiledFileCache.topic} | THEME: ${lastCompiledFileCache.styleTheme}\nDRAFT:\n${lastCompiledFileCache.rawContent}`;
-    }
-    const sandModal = document.getElementById('codeSandboxModal');
-    if (sandModal && sandModal.style.display === 'flex' && isSplitStudioActive && currentSandboxCodeObj?.code) {
-        return `ACTIVE CODE SANDBOX FILE: ${currentSandboxCodeObj.filename} (${currentSandboxCodeObj.lang})\nReturn COMPLETE updated single-file HTML5 app inside \`\`\`html ... \`\`\`.\nCODE:\n${currentSandboxCodeObj.code}`;
-    }
-    return null;
-}
-
-function syncFormatDropdownForFileType(ext, currentLayout) {
-    const sel = document.getElementById('previewLayoutFormatSelect');
-    if (!sel) return currentLayout;
-    const list = FILE_TYPE_FORMATS[ext] || FILE_TYPE_FORMATS.pdf;
-    sel.innerHTML = list.map(o => `<option value="${o.value}">${o.label}</option>`).join('');
-    const valid = list.some(o => o.value === currentLayout) ? currentLayout : list[0].value;
-    sel.value = valid;
-    return valid;
-}
-
 function extractClientTopicAndStyle(rawStr) {
     let s = (rawStr || "").trim(), low = s.toLowerCase(), styleTheme = "cyber_dark", layoutFormat = "infographic";
-    if (/\b(movie\s*theat(?:er|re)|cinema|imax|stage\s*production|movie\s*theme|film\s*theme|theat(?:er|re)\s*background|movie\s*background|velvet)\b/i.test(low)) {
+    if (/\b(movie\s*theat(?:er|re)|cinema|imax|stage\s*production|movie\s*theme|film\s*theme|velvet)\b/i.test(low)) {
         styleTheme = "movie_theater"; layoutFormat = "movie_theater";
     } else {
         for (const item of [
-            { rx: /\b(movie|cinema|theater|theatre|film|hollywood)\b/i, theme: "movie_theater" },
-            { rx: /\b(black|obsidian|onyx|pitch\s*black|dark\s*mode|dark)\b/i, theme: "black" },
-            { rx: /\b(white|light|minimal|clean\s*white|bright)\b/i, theme: "light" },
+            { rx: /\b(black|obsidian|onyx|dark\s*mode|dark)\b/i, theme: "black" },
+            { rx: /\b(white|light|minimal|bright)\b/i, theme: "light" },
             { rx: /\b(blue|navy|ocean|sky|cyan)\b/i, theme: "blue" },
             { rx: /\b(purple|violet|neon|cyberpunk|magenta)\b/i, theme: "purple" },
             { rx: /\b(green|emerald|forest|matrix)\b/i, theme: "green" },
             { rx: /\b(red|crimson|ruby)\b/i, theme: "red" },
             { rx: /\b(gold|amber|yellow|warm)\b/i, theme: "gold" }
         ]) {
-            if (item.rx.test(low) && /(background|bg|theme|style|color|design|template|mode|format|with a |in a )/i.test(low)) {
-                styleTheme = item.theme; if (item.theme === "movie_theater") layoutFormat = "movie_theater"; break;
+            if (item.rx.test(low) && /(background|bg|theme|style|color|colour|design|template|mode|format|with a |in a )/i.test(low)) {
+                styleTheme = item.theme; break;
             }
         }
     }
     if (/\b(letter|application)\b/i.test(low)) layoutFormat = "docx_letter";
     else if (/\b(resume|cv)\b/i.test(low)) layoutFormat = "docx_resume";
-    else if (/\b(minutes|meeting)\b/i.test(low)) layoutFormat = "docx_minutes";
     else if (/\b(assignment|essay)\b/i.test(low)) layoutFormat = "docx_assignment";
     else if (/\b(marksheet|grades|marks)\b/i.test(low)) layoutFormat = "xlsx_marksheet";
     else if (/\b(tracker|timetable|schedule)\b/i.test(low)) layoutFormat = "xlsx_tracker";
-    else if (/\b(exam\s*paper|question\s*paper|cbse\s*test)\b/i.test(low)) layoutFormat = "exam_paper";
-    else if (/\b(lab\s*manual|practical\s*file|experiment)\b/i.test(low)) layoutFormat = "lab_manual";
-    else if (/\b(academic|ncert|textbook)\b/i.test(low)) layoutFormat = "academic";
-    else if (/\b(magazine|editorial)\b/i.test(low)) layoutFormat = "magazine";
-    else if (/\b(minimal|clean\s*memo)\b/i.test(low)) layoutFormat = "minimal";
 
     s = s.replace(/\s*(?:,|and|with|using|by)?\s*\b(?:take|use|add|generate|pick|create|make\s+up|fill)\s+(?:any\s+|some\s+|random\s+|sample\s+|dummy\s+|fake\s+|your\s+|ur\s+)*data(?:\s+on\s+(?:your|ur)\s+own)?\b.*$/i, '').trim();
-    s = s.replace(/\s*\bon\s+(?:your|ur)\s+own\b.*$/i, '').replace(/\s+(?:with|in|using|having|featuring|and)\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+){0,3}(?:background|bg|theme|style|color|design|template|layout|mode|format)\b.*$/i, '').replace(/\s+(?:with|in|having|for|of)\s+\d+\s+(?:slides|pages|sections|points|bullets)\b.*$/i, '').replace(/^(a|an|the|topic|subject)\s+/i, '').replace(/[.,;:-]+$/, '').trim();
+    s = s.replace(/\s*\bon\s+(?:your|ur)\s+own\b.*$/i, '').replace(/\s+(?:with|in|using|having|featuring|and)\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+){0,3}(?:background|bg|theme|style|color|colour|design|template|layout|mode|format)\b.*$/i, '').replace(/\s+(?:with|in|having|for|of)\s+\d+\s+(?:slides|pages|sections|points|bullets)\b.*$/i, '').replace(/^(a|an|the|topic|subject)\s+/i, '').replace(/[.,;:-]+$/, '').trim();
     return { cleanTopic: s || "KIZA Document", styleTheme, layoutFormat };
 }
 
@@ -708,9 +630,6 @@ function detectClientSideFileIntent(rawCmd) {
     return null;
 }
 
-// ==========================================================
-// 6. MULTI-FILE ATTACHMENT READERS
-// ==========================================================
 function analyzeImageVisualTelemetry(imgEl, filename) {
     try {
         const c = document.createElement('canvas'); c.width = 64; c.height = 64;
@@ -781,7 +700,7 @@ function processAttachedImageFileObject(file, customName = null) {
                 if (frameUrl && thumbEl) thumbEl.src = frameUrl;
                 kizaContinuityState = { ...kizaContinuityState, type: "video", title: lastAttachedFileTopic, imageBase64: frameUrl, videoMeta: metaObj, lastPrompt: `Uploaded video '${attachedImageName}' (${metaObj.duration}s)` };
                 attachedImageExtractedContext = `[ATTACHED VIDEO METADATA (${attachedImageName}): Duration=${metaObj.duration}s | Resolution=${metaObj.width}x${metaObj.height}]`;
-                document.getElementById('attachmentOcrStatus').innerText = `✓ Video ready (${metaObj.duration}s • ${metaObj.width}x${metaObj.height})!`;
+                document.getElementById('attachmentOcrStatus').innerText = `✓ Video ready (${metaObj.duration}s)!`;
                 isScanningAttachment = false; resolveScan();
             };
             const timer = setTimeout(() => finish(null, { duration: 5, width: 1280, height: 720 }), 5000);
@@ -931,7 +850,7 @@ function convertHandwrittenPhotoToCleanPDF() {
 }
 
 // ==========================================================
-// 7. WIKIMEDIA + THEME-MATCHED CONCEPT FIGURES
+// 5. WIKIMEDIA + THEME-MATCHED CONCEPT FIGURES
 // ==========================================================
 function generateCustomHighResArtworkDataUrl(queryStr, themeKey = "cyber_dark", idxHint = 0) {
     const cleanLabel = sanitizePdfText(queryStr || "Visual Diagram").replace(/[^a-zA-Z0-9\s,&:.-]/g, '').trim();
@@ -950,7 +869,7 @@ function generateCustomHighResArtworkDataUrl(queryStr, themeKey = "cyber_dark", 
     } else {
         artSvg = `<g stroke="${p}" stroke-width="2.4" fill="none"><ellipse cx="360" cy="116" rx="135" ry="44" transform="rotate(-18 360 116)"/><ellipse cx="360" cy="116" rx="135" ry="44" transform="rotate(18 360 116)" stroke="${s}"/><circle cx="360" cy="116" r="18" fill="${p}" stroke="none"/></g>`;
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="260" viewBox="0 0 720 260"><defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient><pattern id="g" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="${gridCol}" stroke-width="1"/></pattern></defs><rect width="720" height="260" rx="12" fill="url(#bg)"/><rect width="720" height="260" rx="12" fill="url(#g)"/>${artSvg}<text x="360" y="220" font-family="Inter, Arial, sans-serif" font-size="13.5" font-weight="800" fill="${pal.pdfText}" text-anchor="middle" letter-spacing="1.2">${shortTitle}</text><text x="360" y="240" font-family="monospace" font-size="10" fill="${pal.pdfMuted}" text-anchor="middle">CONCEPT FIGURE • KIZA STUDIO</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="260" viewBox="0 0 720 260"><defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient><pattern id="g" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="${gridCol}" stroke-width="1"/></pattern></defs><rect width="720" height="260" rx="12" fill="url(#bg)"/><rect width="720" height="260" rx="12" fill="url(#g)"/>${artSvg}<text x="360" y="220" font-family="Inter, Arial, sans-serif" font-size="13.5" font-weight="800" fill="${pal.pdfText}" text-anchor="middle" letter-spacing="1.2">${shortTitle}</text><text x="360" y="240" font-family="monospace" font-size="10" fill="${pal.pdfMuted}" text-anchor="middle">VISUAL FIGURE • KIZA</text></svg>`;
     return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
 }
 
@@ -982,20 +901,43 @@ function getVisualAssetSync(q, themeKey, idx) {
 }
 
 // ==========================================================
-// 8. PDF, WORD (.DOCX), EXCEL (.XLSX) & POWERPOINT (.PPTX) STUDIO
+// 6. INLINE PDF, WORD (.DOCX), EXCEL (.XLSX) & POWERPOINT (.PPTX) ENGINE
 // ==========================================================
+function downloadHtmlAsPdfDirect(htmlMarkup, filename) {
+    if (typeof html2pdf === "undefined") {
+        triggerTextDownload(filename.replace(/\.pdf$/i, '.html'), htmlMarkup);
+        return;
+    }
+    const host = document.createElement('div');
+    host.style.cssText = "position:fixed; left:-10000px; top:0; width:780px; background:#ffffff; z-index:-1;";
+    host.innerHTML = htmlMarkup;
+    document.body.appendChild(host);
+    const targetEl = host.firstElementChild || host;
+    html2pdf().set({
+        margin: [8, 8, 8, 8],
+        filename: filename,
+        image: { type: 'jpeg', quality: 0.96 },
+        html2canvas: { scale: 2, useCORS: true, logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css', 'legacy'], before: '.kiza-page-break', avoid: ['.kiza-avoid-break', 'tr', 'table'] }
+    }).from(targetEl).save().then(() => {
+        setTimeout(() => host.remove(), 400);
+    }).catch(() => {
+        host.remove();
+    });
+}
+
 function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
     const titleOverride = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
     const parsedTopic = extractClientTopicAndStyle(topicTitle);
     const cleanTopic = sanitizePdfText(titleOverride ? titleOverride[1].trim() : parsedTopic.cleanTopic).toUpperCase();
     const isMovieMode = (styleTheme === "movie_theater" || layoutFormat === "movie_theater");
     const activeTheme = isMovieMode ? "movie_theater" : (THEME_PALETTES[styleTheme] ? styleTheme : parsedTopic.styleTheme);
-    const activeFormat = isMovieMode ? "movie_theater" : (layoutFormat || "infographic");
     const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.cyber_dark;
     const isDarkDoc = (activeTheme === "black" || activeTheme === "movie_theater");
 
     const rawLines = stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|\[GENERATING_PDF:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').replace(/\*\*/g, '').split('\n');
-    let subtitle = isMovieMode ? "IMAX & Stage Production Dossier" : "Executive Briefing & Technical Analysis";
+    let subtitle = isMovieMode ? "Cinematic Stage Dossier" : "Executive Briefing & Technical Analysis";
     const kpis = [], charts = [], tableRows = [], bodyBlocks = [];
     let tableHeaders = [], lastSeenHeading = cleanTopic.toLowerCase(), imgCounter = 0;
 
@@ -1016,7 +958,7 @@ function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = n
             bodyBlocks.push({ type: 'web_image', query: q, url: asset.url, isPhoto: asset.isPhoto, idx: imgCounter });
         } else if (/^KPI:/i.test(t)) {
             const p = t.replace(/^KPI:\s*/i, '').split('|').map(s => sanitizePdfText(s.trim()));
-            if (p.length >= 2) kpis.push({ label: p[0], value: p[1], sub: p[2] || "Key Metric" });
+            if (p.length >= 2) kpis.push({ label: p[0], value: p[1], sub: p[2] || "Metric" });
         } else if (/^CHART:/i.test(t)) {
             const p = t.replace(/^CHART:\s*/i, '').split('|').map(s => sanitizePdfText(s.trim()));
             if (p.length >= 2) { const pct = parseInt(p[1].replace(/[^0-9]/g, ''), 10); charts.push({ label: p[0], pct: isNaN(pct) ? 80 : Math.min(100, Math.max(5, pct)) }); }
@@ -1029,7 +971,7 @@ function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = n
     });
 
     const kpiHtml = kpis.length ? `<div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(${Math.min(3, kpis.length)}, minmax(0,1fr)); gap:12px; margin-bottom:16px; page-break-inside:avoid;">${kpis.slice(0,3).map((k,i) => { const c = i%2===0 ? pal.pdfAccent : pal.pdfSec; return `<div style="background:${pal.pdfCardBg}; border:1px solid ${c}55; border-top:3.5px solid ${c}; border-radius:9px; padding:10px 12px;"><div style="font-size:9.5px; font-weight:800; color:${pal.pdfMuted}; text-transform:uppercase;">${escapeHtml(k.label)}</div><div style="font-size:17px; font-weight:800; color:${c}; margin:4px 0 2px 0;">${escapeHtml(k.value)}</div><div style="font-size:10px; color:${pal.pdfMuted};">${escapeHtml(k.sub)}</div></div>`; }).join('')}</div>` : '';
-    const chartHtml = charts.length ? `<div class="kiza-avoid-break" style="background:${pal.pdfCardBg}; border:1.5px solid ${pal.pdfAccent}66; border-radius:10px; padding:13px 15px; margin:12px 0; page-break-inside:avoid;"><div style="font-size:10.5px; font-weight:800; color:${pal.pdfAccent}; letter-spacing:1.2px; text-transform:uppercase; margin-bottom:9px;">DATA & BENCHMARK METRICS</div>${charts.map((ch,i) => `<div style="margin-bottom:7px;"><div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:${pal.pdfText}; margin-bottom:3px;"><span>${escapeHtml(ch.label)}</span><span style="color:${pal.pdfAccent};">${ch.pct}%</span></div><div style="width:100%; height:9px; background:${isDarkDoc ? '#1e293b' : '#e2e8f0'}; border-radius:999px; overflow:hidden;"><div style="width:${ch.pct}%; height:100%; background:linear-gradient(90deg, ${i%2===0 ? pal.pdfAccent : pal.pdfSec}, ${i%2===0 ? pal.pdfSec : pal.pdfAccent}); border-radius:999px;"></div></div></div>`).join('')}</div>` : '';
+    const chartHtml = charts.length ? `<div class="kiza-avoid-break" style="background:${pal.pdfCardBg}; border:1.5px solid ${pal.pdfAccent}66; border-radius:10px; padding:13px 15px; margin:12px 0; page-break-inside:avoid;"><div style="font-size:10.5px; font-weight:800; color:${pal.pdfAccent}; letter-spacing:1.2px; text-transform:uppercase; margin-bottom:9px;">DATA &amp; BENCHMARK METRICS</div>${charts.map((ch,i) => `<div style="margin-bottom:7px;"><div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; color:${pal.pdfText}; margin-bottom:3px;"><span>${escapeHtml(ch.label)}</span><span style="color:${pal.pdfAccent};">${ch.pct}%</span></div><div style="width:100%; height:9px; background:${isDarkDoc ? '#1e293b' : '#e2e8f0'}; border-radius:999px; overflow:hidden;"><div style="width:${ch.pct}%; height:100%; background:linear-gradient(90deg, ${i%2===0 ? pal.pdfAccent : pal.pdfSec}, ${i%2===0 ? pal.pdfSec : pal.pdfAccent}); border-radius:999px;"></div></div></div>`).join('')}</div>` : '';
     const tableHtml = tableRows.length ? `<table class="kiza-avoid-break" style="width:100%; border-collapse:collapse; margin:12px 0; font-size:11px; border:1px solid ${pal.pdfAccent}55; page-break-inside:avoid;"><thead><tr style="background:${pal.pdfBar}; color:#fff; text-align:left;">${(tableHeaders.length ? tableHeaders : ['Dimension','Current','Target']).map(h => `<th style="padding:7px 10px;">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${tableRows.map((row,rI) => `<tr style="background:${isDarkDoc ? (rI%2===0 ? '#111827' : '#1e293b') : (rI%2===0 ? '#fff' : pal.pdfCardBg)}; border-bottom:1px solid ${pal.pdfAccent}22;">${row.map((cell,cI) => `<td style="padding:7px 10px; color:${pal.pdfText}; ${cI===0 ? 'font-weight:700; color:' + pal.pdfAccent + ';' : ''}">${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '';
     const imgBlockHtml = embeddedImgBase64 ? `<div class="kiza-avoid-break" style="margin:10px 0 14px 0; text-align:center; background:${pal.pdfCardBg}; padding:10px; border-radius:10px; border:1px dashed ${pal.pdfAccent};"><img src="${embeddedImgBase64}" crossorigin="anonymous" style="max-width:80%; max-height:185px; border-radius:6px;"><div style="font-size:9.5px; color:${pal.pdfMuted}; margin-top:5px;">ATTACHED REFERENCE FIGURE</div></div>` : '';
 
@@ -1047,8 +989,8 @@ function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = n
     });
 
     const headerBannerHTML = isMovieMode
-        ? `<div class="kiza-avoid-break" style="background:${pal.pdfHero}; border:2px solid #fbbf24; color:#fffbeb; padding:18px 22px; border-radius:12px; margin-bottom:14px; text-align:center;"><div style="font-size:9.5px; font-weight:900; color:#fbbf24; letter-spacing:2.5px;">★ KIZA CINEMA STAGE EDITION ★</div><h1 style="margin:6px 0 4px 0; font-size:21px; font-weight:900; color:#fff;">${escapeHtml(cleanTopic)}</h1><div style="font-size:11px; color:#fde68a; font-style:italic;">${escapeHtml(subtitle)}</div></div>`
-        : `<div class="kiza-avoid-break" style="background:${pal.pdfHero}; color:#fff; padding:17px 21px; border-radius:12px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px;"><div style="flex:1;"><div style="font-size:9.5px; font-weight:700; opacity:0.85; letter-spacing:1.8px;">KIZA INTELLIGENCE DOSSIER</div><h1 style="margin:5px 0 3px 0; font-size:19.5px; font-weight:800; color:#fff;">${escapeHtml(cleanTopic)}</h1><div style="font-size:11px; opacity:0.9;">${escapeHtml(subtitle)}</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; border-left:1px solid rgba(255,255,255,0.25); padding-left:12px;"><div><b>${escapeHtml(cleanDisplayNameOnly(currentUser).toUpperCase())}</b></div><div>${new Date().toLocaleDateString('en-IN')}</div></div></div>`;
+        ? `<div class="kiza-avoid-break" style="background:${pal.pdfHero}; border:2px solid #fbbf24; color:#fffbeb; padding:18px 22px; border-radius:12px; margin-bottom:14px; text-align:center;"><div style="font-size:9.5px; font-weight:900; color:#fbbf24; letter-spacing:2.5px;">★ CINEMA EDITION ★</div><h1 style="margin:6px 0 4px 0; font-size:21px; font-weight:900; color:#fff;">${escapeHtml(cleanTopic)}</h1><div style="font-size:11px; color:#fde68a; font-style:italic;">${escapeHtml(subtitle)}</div></div>`
+        : `<div class="kiza-avoid-break" style="background:${pal.pdfHero}; color:#fff; padding:17px 21px; border-radius:12px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px;"><div style="flex:1;"><div style="font-size:9.5px; font-weight:700; opacity:0.85; letter-spacing:1.8px;">KIZA DOCUMENT</div><h1 style="margin:5px 0 3px 0; font-size:19.5px; font-weight:800; color:#fff;">${escapeHtml(cleanTopic)}</h1><div style="font-size:11px; opacity:0.9;">${escapeHtml(subtitle)}</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; border-left:1px solid rgba(255,255,255,0.25); padding-left:12px;"><div><b>${escapeHtml(cleanDisplayNameOnly(currentUser).toUpperCase())}</b></div><div>${new Date().toLocaleDateString('en-IN')}</div></div></div>`;
 
     const outerStyle = isMovieMode
         ? `font-family:'Inter', Arial, sans-serif; color:#fffbeb; background:linear-gradient(90deg, #5c0a14 0%, #881322 3%, #3b040a 6%, #0d0205 9%, #0d0205 91%, #3b040a 94%, #881322 97%, #5c0a14 100%); padding:18px 34px; border-radius:10px; border:2.5px solid #fbbf24;`
@@ -1056,7 +998,7 @@ function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = n
 
     return {
         cleanTopic, subtitle, kpis, charts, tableHeaders, tableRows, activeTheme,
-        html: `<div style="${outerStyle}">${headerBannerHTML}${kpiHtml}${imgBlockHtml}${renderedBody}<div class="kiza-avoid-break">${chartHtml}${tableHtml}<div style="margin-top:12px; border-top:1.5px solid ${pal.pdfAccent}55; padding-top:7px; font-size:9px; color:${pal.pdfMuted}; display:flex; justify-content:space-between; font-family:monospace;"><span>KIZA PRO STUDIO • ${activeFormat.toUpperCase()}</span><span>${escapeHtml(cleanDisplayNameOnly(currentUser).toUpperCase())} • ${new Date().toLocaleDateString('en-IN')}</span></div></div></div>`
+        html: `<div style="${outerStyle}">${headerBannerHTML}${kpiHtml}${imgBlockHtml}${renderedBody}<div class="kiza-avoid-break">${chartHtml}${tableHtml}<div style="margin-top:12px; border-top:1.5px solid ${pal.pdfAccent}55; padding-top:7px; font-size:9px; color:${pal.pdfMuted}; display:flex; justify-content:space-between; font-family:monospace;"><span>KIZA • ${activeTheme.toUpperCase()}</span><span>${escapeHtml(cleanDisplayNameOnly(currentUser).toUpperCase())} • ${new Date().toLocaleDateString('en-IN')}</span></div></div></div>`
     };
 }
 
@@ -1081,26 +1023,26 @@ function parseStructuredWordBlocks(topicTitle, rawContent) {
     return { title: finalTitle, subtitle, blocks };
 }
 
-function buildWordDocumentHTML(topicTitle, rawContent, layoutFormat = "docx_report") {
+function buildWordDocumentHTML(topicTitle, rawContent) {
     const docData = parseStructuredWordBlocks(topicTitle, rawContent);
     const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
     const author = cleanDisplayNameOnly(currentUser);
     const bodyHtml = docData.blocks.map(b => {
-        if (b.type === 'heading') return `<h2 style="color:#1e3a8a; border-bottom:1.5px solid #cbd5e1; padding-bottom:4px; margin-top:18px; font-size:15px;">${escapeHtml(b.text)}</h2>`;
+        if (b.type === 'heading') return `<h2 style="color:#1e3a8a; border-bottom:1.5px solid #cbd5e1; padding-bottom:4px; margin-top:16px; font-size:15px;">${escapeHtml(b.text)}</h2>`;
         if (b.type === 'bullet') return `<div style="margin:4px 0 4px 16px;">• ${escapeHtml(b.text)}</div>`;
         if (b.type === 'callout') return `<div style="background:#eff6ff; border-left:4px solid #2563eb; padding:9px 13px; margin:10px 0; font-size:12.5px;"><b>Key Note:</b> ${escapeHtml(b.text)}</div>`;
-        if (b.type === 'table') return `<table style="width:100%; border-collapse:collapse; margin:14px 0; font-size:12px; border:1px solid #cbd5e1;"><thead><tr style="background:#1e3a8a; color:#fff;">${b.headers.map(h => `<th style="padding:7px 10px; text-align:left;">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r,i) => `<tr style="background:${i%2===0 ? '#fff' : '#f8fafc'};">${b.headers.map((_,ci) => `<td style="padding:7px 10px; border:1px solid #cbd5e1;">${escapeHtml(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        if (b.type === 'table') return `<table style="width:100%; border-collapse:collapse; margin:12px 0; font-size:12px; border:1px solid #cbd5e1;"><thead><tr style="background:#1e3a8a; color:#fff;">${b.headers.map(h => `<th style="padding:7px 10px; text-align:left;">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r,i) => `<tr style="background:${i%2===0 ? '#fff' : '#f8fafc'};">${b.headers.map((_,ci) => `<td style="padding:7px 10px; border:1px solid #cbd5e1;">${escapeHtml(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         return `<p style="margin:8px 0; line-height:1.65;">${escapeHtml(b.text)}</p>`;
     }).join('');
-    return `<div style="background:#fff; color:#0f172a; padding:34px 40px; font-family:'Calibri','Inter',sans-serif; border:1px solid #cbd5e1;"><div style="border-bottom:2px solid #1e3a8a; padding-bottom:10px; margin-bottom:18px;"><div style="font-size:10px; font-weight:800; color:#1e3a8a;">NATIVE WORD DOCUMENT (.DOCX) • ${layoutFormat.toUpperCase()}</div><h1 style="margin:5px 0 2px 0; font-size:22px;">${escapeHtml(docData.title)}</h1>${docData.subtitle ? `<div style="font-size:12px; color:#475569;">${escapeHtml(docData.subtitle)}</div>` : ''}<div style="font-size:11.5px; color:#64748b;">Prepared by ${escapeHtml(author)} • ${today}</div></div><div style="font-size:13px;">${bodyHtml}</div></div>`;
+    return `<div style="background:#fff; color:#0f172a; padding:26px 32px; font-family:'Calibri','Inter',sans-serif; border-radius:8px;"><div style="border-bottom:2px solid #1e3a8a; padding-bottom:10px; margin-bottom:16px;"><div style="font-size:10px; font-weight:800; color:#1e3a8a;">WORD DOCUMENT (.DOCX)</div><h1 style="margin:5px 0 2px 0; font-size:21px;">${escapeHtml(docData.title)}</h1>${docData.subtitle ? `<div style="font-size:12px; color:#475569;">${escapeHtml(docData.subtitle)}</div>` : ''}<div style="font-size:11px; color:#64748b;">Prepared by ${escapeHtml(author)} • ${today}</div></div><div style="font-size:12.5px;">${bodyHtml}</div></div>`;
 }
 
-async function compileAndDownloadNativeDOCX(topicTitle, rawContent, layoutFormat = "docx_report") {
+async function compileAndDownloadNativeDOCX(topicTitle, rawContent) {
     const docData = parseStructuredWordBlocks(topicTitle, rawContent);
     const safeTopic = (docData.title || "KIZA_Document").replace(/[^a-zA-Z0-9]/g, '_').slice(0, 32);
     const author = cleanDisplayNameOnly(currentUser), today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
     if (typeof window.docx === "undefined") {
-        const blob = new Blob(['\ufeff', `<html><body>${document.getElementById('filePreviewViewport').innerHTML}</body></html>`], { type: 'application/msword' });
+        const blob = new Blob(['\ufeff', `<html><body>${buildWordDocumentHTML(topicTitle, rawContent)}</body></html>`], { type: 'application/msword' });
         const url = URL.createObjectURL(blob); downloadMediaUrlHelper(url, `KIZA_${safeTopic}.docx`); URL.revokeObjectURL(url); return;
     }
     const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, Footer, PageNumber } = window.docx;
@@ -1119,11 +1061,11 @@ async function compileAndDownloadNativeDOCX(topicTitle, rawContent, layoutFormat
             children.push(new Paragraph({ text: "", spacing: { after: 120 } }));
         } else children.push(new Paragraph({ children: [new TextRun({ text: b.text, size: 22 })], spacing: { after: 120 } }));
     });
-    const doc = new Document({ creator: author, title: docData.title, sections: [{ footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `KIZA Pro Studio • ${author} • Page `, color: "64748B", size: 18 }), new TextRun({ children: [PageNumber.CURRENT], color: "64748B", size: 18 })] })] }) }, children }] });
+    const doc = new Document({ creator: author, title: docData.title, sections: [{ footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `KIZA • ${author} • Page `, color: "64748B", size: 18 }), new TextRun({ children: [PageNumber.CURRENT], color: "64748B", size: 18 })] })] }) }, children }] });
     const url = URL.createObjectURL(await Packer.toBlob(doc));
     downloadMediaUrlHelper(url, `KIZA_${safeTopic}.docx`);
     URL.revokeObjectURL(url);
-    showNotification("📘 Native .DOCX Saved", `Downloaded KIZA_${safeTopic}.docx!`, false, { skipStore: true });
+    showNotification("📘 Word File Downloaded", `Saved KIZA_${safeTopic}.docx`, false, { skipStore: true });
 }
 
 function parseMultiSheetExcelData(topicTitle, rawContent) {
@@ -1155,29 +1097,24 @@ function evaluateExcelFormulaForPreview(formulaStr, sheets) {
     return Number.isInteger(res) ? res.toLocaleString('en-IN') : Number(res.toFixed(2)).toLocaleString('en-IN');
 }
 
-function recalculateExcelPreviewFormulasFromDOM() {
-    const tbls = Array.from(document.querySelectorAll('#filePreviewViewport table.excel-preview-table'));
-    if (!tbls.length) return;
-    const live = tbls.map(t => ({ name: t.getAttribute('data-sheet-name') || "Sheet", rows: Array.from(t.querySelectorAll('tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.innerText.trim())) }));
-    document.querySelectorAll('#filePreviewViewport td[data-formula]').forEach(td => { const v = evaluateExcelFormulaForPreview(td.getAttribute('data-formula'), live); if (v !== null) td.innerText = v; });
+function switchInlineExcelTab(scopeId, idx) {
+    const root = document.getElementById(scopeId);
+    if (!root) return;
+    root.querySelectorAll('.excel-sheet-panel').forEach((p, i) => { p.style.display = (idx === -1 || i === idx) ? "block" : "none"; });
+    root.querySelectorAll('.excel-tab-btn').forEach(b => { const act = Number(b.getAttribute('data-tab-idx')) === idx; b.style.background = act ? "#059669" : "#f1f5f9"; b.style.color = act ? "#fff" : "#0f172a"; });
 }
 
-function switchExcelPreviewTab(idx) {
-    document.querySelectorAll('#filePreviewViewport .excel-sheet-panel').forEach((p, i) => { p.style.display = (idx === -1 || i === idx) ? "block" : "none"; });
-    document.querySelectorAll('#filePreviewViewport .excel-tab-btn').forEach(b => { const act = Number(b.getAttribute('data-tab-idx')) === idx; b.style.background = act ? "#059669" : "#f1f5f9"; b.style.color = act ? "#fff" : "#0f172a"; });
-}
-
-function buildExcelSheetPreviewHTML(topicTitle, rawContent, layoutFormat = "xlsx_budget") {
+function buildExcelSheetPreviewHTML(topicTitle, rawContent, scopeId = "xl_inline") {
     const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
     const title = sanitizePdfText(tm ? tm[1].trim() : extractClientTopicAndStyle(topicTitle).cleanTopic);
     const sheets = parseMultiSheetExcelData(topicTitle, rawContent);
-    const hdrBg = { xlsx_budget: "#059669", xlsx_marksheet: "#2563eb", xlsx_tracker: "#7c3aed", xlsx_comparison: "#0f766e" }[layoutFormat] || "#059669";
-    const tabs = `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;" contenteditable="false"><button type="button" class="excel-tab-btn" data-tab-idx="-1" onclick="switchExcelPreviewTab(-1)" style="border:1px solid #cbd5e1; background:#059669; color:#fff; font-size:11px; font-weight:700; padding:5px 11px; border-radius:999px; cursor:pointer;">📑 All Tabs (${sheets.length})</button>${sheets.map((sh, i) => `<button type="button" class="excel-tab-btn" data-tab-idx="${i}" onclick="switchExcelPreviewTab(${i})" style="border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; font-size:11px; font-weight:700; padding:5px 11px; border-radius:999px; cursor:pointer;">${escapeHtml(sh.name.replace(/_/g, ' '))}</button>`).join('')}</div>`;
+    const hdrBg = "#059669";
+    const tabs = `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"><button type="button" class="excel-tab-btn" data-tab-idx="-1" onclick="switchInlineExcelTab('${scopeId}', -1)" style="border:1px solid #cbd5e1; background:#059669; color:#fff; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; cursor:pointer;">📑 All Tabs (${sheets.length})</button>${sheets.map((sh, i) => `<button type="button" class="excel-tab-btn" data-tab-idx="${i}" onclick="switchInlineExcelTab('${scopeId}', ${i})" style="border:1px solid #cbd5e1; background:#f1f5f9; color:#0f172a; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; cursor:pointer;">${escapeHtml(sh.name.replace(/_/g, ' '))}</button>`).join('')}</div>`;
     const body = sheets.map((sh, i) => {
         const hdrs = sh.headers.length ? sh.headers : ["Item", "Value", "Notes"];
-        return `<div class="excel-sheet-panel" style="margin-bottom:16px;"><div contenteditable="false" style="display:inline-block; background:${hdrBg}; color:#fff; font-size:11px; font-weight:800; padding:4px 12px; border-radius:8px 8px 0 0;">📑 Tab ${i+1}: ${escapeHtml(sh.name.replace(/_/g,' '))}</div><table class="excel-preview-table" data-sheet-name="${escapeHtml(sh.name)}"><thead><tr>${hdrs.map(h => `<th contenteditable="true" style="background:${hdrBg};">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${sh.rows.map(r => `<tr>${hdrs.map((_,ci) => { const rv = String(r[ci] ?? '').trim(); if (rv.startsWith('=')) { const cv = evaluateExcelFormulaForPreview(rv, sheets); return `<td contenteditable="true" data-formula="${escapeHtml(rv)}" title="${escapeHtml(rv)}" oninput="this.removeAttribute('data-formula')" style="font-weight:700; color:#047857; background:#ecfdf5;">${escapeHtml(cv !== null ? cv : rv)}</td>`; } return `<td contenteditable="true" oninput="recalculateExcelPreviewFormulasFromDOM()">${escapeHtml(rv)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+        return `<div class="excel-sheet-panel" style="margin-bottom:14px; overflow-x:auto;"><div style="display:inline-block; background:${hdrBg}; color:#fff; font-size:10.5px; font-weight:800; padding:3px 10px; border-radius:7px 7px 0 0;">📑 ${escapeHtml(sh.name.replace(/_/g,' '))}</div><table class="excel-preview-table" data-sheet-name="${escapeHtml(sh.name)}"><thead><tr>${hdrs.map(h => `<th style="background:${hdrBg};">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${sh.rows.map(r => `<tr>${hdrs.map((_,ci) => { const rv = String(r[ci] ?? '').trim(); if (rv.startsWith('=')) { const cv = evaluateExcelFormulaForPreview(rv, sheets); return `<td data-formula="${escapeHtml(rv)}" title="${escapeHtml(rv)}" style="font-weight:700; color:#047857; background:#ecfdf5;">${escapeHtml(cv !== null ? cv : rv)}</td>`; } return `<td>${escapeHtml(rv)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
     }).join('');
-    return `<div contenteditable="false" style="background:#fff; padding:20px; border-radius:12px; color:#0f172a;"><div style="border-bottom:2px solid ${hdrBg}; padding-bottom:8px; margin-bottom:12px;"><span style="font-size:10px; font-weight:800; color:${hdrBg};">📗 MULTI-SHEET EXCEL WORKBOOK • CLICK ANY CELL TO EDIT</span><h2 contenteditable="true" style="margin:3px 0 0 0; font-size:18px;">${escapeHtml(title)}</h2></div>${tabs}${body}</div>`;
+    return `<div id="${scopeId}" style="background:#fff; padding:16px; border-radius:10px; color:#0f172a;"><div style="border-bottom:2px solid ${hdrBg}; padding-bottom:6px; margin-bottom:10px;"><span style="font-size:10px; font-weight:800; color:${hdrBg};">📗 EXCEL WORKBOOK (.XLSX)</span><h3 style="margin:3px 0 0 0; font-size:16px;">${escapeHtml(title)}</h3></div>${tabs}${body}</div>`;
 }
 
 function compileAndDownloadXLSX(topicTitle, rawContent) {
@@ -1185,22 +1122,17 @@ function compileAndDownloadXLSX(topicTitle, rawContent) {
     const safeTopic = (tm ? tm[1].trim() : extractClientTopicAndStyle(topicTitle).cleanTopic || "KIZA_Workbook").replace(/[^a-zA-Z0-9]/g, '_').slice(0, 30);
     if (typeof XLSX === "undefined") { triggerTextDownload(`${safeTopic}.csv`, rawContent); return; }
     try {
-        const wb = XLSX.utils.book_new(), domTbls = Array.from(document.querySelectorAll('#filePreviewViewport table.excel-preview-table')), used = new Set();
+        const wb = XLSX.utils.book_new(), used = new Set();
         const uniq = (n, i) => { let b = String(n || `Sheet_${i+1}`).replace(/[\[\]:*?/\\]/g, '').trim().slice(0, 28) || `Sheet_${i+1}`, f = b, k = 2; while (used.has(f)) f = `${b.slice(0,25)}_${k++}`; used.add(f); return f; };
-        const parseCell = (txt, fAttr = "") => { const fs = fAttr.startsWith('=') ? fAttr : (txt.startsWith('=') ? txt : ""); if (fs) return { t: 'n', f: fs.slice(1) }; const c = txt.replace(/[₹$,%\s,]/g, ''), n = Number(c); return (c !== "" && !isNaN(n) && /^[0-9.,%₹$\s-]+$/.test(txt)) ? n : txt; };
-        const addAoa = (name, aoa) => { if (!aoa.length) return; const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[0].map((_, ci) => ({ wch: Math.min(34, Math.max(14, ...aoa.map(r => String(r[ci]?.f || r[ci] || "").length)) + 4) })); XLSX.utils.book_append_sheet(wb, ws, name); };
-        if (domTbls.length) {
-            domTbls.forEach((tbl, idx) => {
-                const aoa = [], ths = Array.from(tbl.querySelectorAll('thead th')).map(th => th.innerText.trim());
-                if (ths.length) aoa.push(ths);
-                tbl.querySelectorAll('tbody tr').forEach(tr => { const tds = Array.from(tr.querySelectorAll('td')).map(td => parseCell(td.innerText.trim(), td.getAttribute('data-formula') || "")); if (tds.some(v => v !== "")) aoa.push(tds); });
-                addAoa(uniq(tbl.getAttribute('data-sheet-name'), idx), aoa);
-            });
-        } else {
-            parseMultiSheetExcelData(topicTitle, rawContent).forEach((sh, idx) => addAoa(uniq(sh.name, idx), [sh.headers.length ? sh.headers : ["Item","Value"], ...sh.rows.map(r => r.map(v => parseCell(String(v).trim())))]));
-        }
+        const parseCell = (txt) => { if (txt.startsWith('=')) return { t: 'n', f: txt.slice(1) }; const c = txt.replace(/[₹$,%\s,]/g, ''), n = Number(c); return (c !== "" && !isNaN(n) && /^[0-9.,%₹$\s-]+$/.test(txt)) ? n : txt; };
+        parseMultiSheetExcelData(topicTitle, rawContent).forEach((sh, idx) => {
+            const aoa = [sh.headers.length ? sh.headers : ["Item","Value"], ...sh.rows.map(r => r.map(v => parseCell(String(v).trim())))];
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            ws['!cols'] = aoa[0].map((_, ci) => ({ wch: Math.min(34, Math.max(14, ...aoa.map(r => String(r[ci]?.f || r[ci] || "").length)) + 4) }));
+            XLSX.utils.book_append_sheet(wb, ws, uniq(sh.name, idx));
+        });
         XLSX.writeFile(wb, `KIZA_${safeTopic}.xlsx`);
-        showNotification("📗 Multi-Sheet Excel Saved", `Downloaded KIZA_${safeTopic}.xlsx (${wb.SheetNames.length} tabs)!`, false, { skipStore: true });
+        showNotification("📗 Excel File Downloaded", `Saved KIZA_${safeTopic}.xlsx (${wb.SheetNames.length} tabs)`, false, { skipStore: true });
     } catch (e) { triggerTextDownload(`${safeTopic}.csv`, rawContent); }
 }
 
@@ -1229,10 +1161,10 @@ function buildPPTXSlidePreviewHTML(topicTitle, rawContent, embeddedImgBase64 = n
     const slides = parseSlideBlocksFromContent(rawContent);
     const cards = slides.map(s => {
         const asset = s.imageQuery ? getVisualAssetSync(s.imageQuery, activeTheme, s.idx) : null;
-        const right = asset ? `<div style="flex:1; min-width:180px; background:#${pal.cardHex}; border:1.5px solid #${pal.secHex}; border-radius:8px; padding:8px; text-align:center;"><img src="${asset.url}" crossorigin="anonymous" style="width:100%; height:135px; object-fit:${asset.isPhoto ? 'cover' : 'contain'}; border-radius:6px;" onerror="this.src='${generateCustomHighResArtworkDataUrl(s.imageQuery, activeTheme, s.idx)}'"></div>` : `<div style="flex:1; min-width:130px; background:#${pal.cardHex}; border:2px solid #${pal.secHex}; border-radius:8px; padding:12px; display:flex; flex-direction:column; align-items:center; justify-content:center;"><div style="font-size:26px; font-weight:800; color:#${pal.accentHex};">${escapeHtml(s.statValue)}</div><div style="font-size:10px; color:#${pal.subHex};">${escapeHtml(s.statLabel)}</div></div>`;
-        return `<div class="ppt-slide-preview" style="background:#${pal.bgHex}; color:#${pal.textHex}; border:2px solid #${pal.accentHex};"><div style="font-size:10px; color:#${pal.accentHex}; font-family:monospace;">SLIDE 0${s.idx}</div><div style="font-size:18px; font-weight:800; margin:4px 0 12px 0; border-bottom:1px solid #${pal.accentHex}44; padding-bottom:8px;">${escapeHtml(s.title.toUpperCase())}</div><div style="display:flex; gap:14px; flex-wrap:wrap;"><div style="flex:2; min-width:220px; background:#${pal.cardHex}; border-radius:8px; padding:12px;">${s.bullets.map(b => `<div style="margin-bottom:7px; font-size:12.5px;">▸ ${escapeHtml(b)}</div>`).join('')}</div>${right}</div>${s.notes ? `<div style="margin-top:9px; font-size:10.5px; color:#${pal.subHex}; font-style:italic;">🎤 ${escapeHtml(s.notes)}</div>` : ''}</div>`;
+        const right = asset ? `<div style="flex:1; min-width:170px; background:#${pal.cardHex}; border:1.5px solid #${pal.secHex}; border-radius:8px; padding:8px; text-align:center;"><img src="${asset.url}" crossorigin="anonymous" style="width:100%; height:130px; object-fit:${asset.isPhoto ? 'cover' : 'contain'}; border-radius:6px;" onerror="this.src='${generateCustomHighResArtworkDataUrl(s.imageQuery, activeTheme, s.idx)}'"></div>` : `<div style="flex:1; min-width:120px; background:#${pal.cardHex}; border:2px solid #${pal.secHex}; border-radius:8px; padding:12px; display:flex; flex-direction:column; align-items:center; justify-content:center;"><div style="font-size:24px; font-weight:800; color:#${pal.accentHex};">${escapeHtml(s.statValue)}</div><div style="font-size:10px; color:#${pal.subHex};">${escapeHtml(s.statLabel)}</div></div>`;
+        return `<div class="ppt-slide-preview" style="background:#${pal.bgHex}; color:#${pal.textHex}; border:2px solid #${pal.accentHex};"><div style="font-size:10px; color:#${pal.accentHex}; font-family:monospace;">SLIDE 0${s.idx}</div><div style="font-size:17px; font-weight:800; margin:4px 0 10px 0; border-bottom:1px solid #${pal.accentHex}44; padding-bottom:7px;">${escapeHtml(s.title.toUpperCase())}</div><div style="display:flex; gap:12px; flex-wrap:wrap;"><div style="flex:2; min-width:200px; background:#${pal.cardHex}; border-radius:8px; padding:11px;">${s.bullets.map(b => `<div style="margin-bottom:6px; font-size:12px;">▸ ${escapeHtml(b)}</div>`).join('')}</div>${right}</div>${s.notes ? `<div style="margin-top:8px; font-size:10.5px; color:#${pal.subHex}; font-style:italic;">🎤 ${escapeHtml(s.notes)}</div>` : ''}</div>`;
     }).join('');
-    return `<div style="padding:10px;"><div class="ppt-slide-preview" style="background:#${pal.bgHex}; color:#${pal.textHex}; border:2px solid #${pal.accentHex};"><div style="font-size:10px; color:#${pal.accentHex}; font-family:monospace;">COVER SLIDE</div><div style="font-size:24px; font-weight:800; margin:10px 0 4px 0;">${escapeHtml(cleanTopic)}</div>${sm ? `<div style="font-size:13px; color:#${pal.subHex};">${escapeHtml(sanitizePdfText(sm[1].trim()))}</div>` : ''}</div>${cards}</div>`;
+    return `<div style="padding:8px;"><div class="ppt-slide-preview" style="background:#${pal.bgHex}; color:#${pal.textHex}; border:2px solid #${pal.accentHex};"><div style="font-size:10px; color:#${pal.accentHex}; font-family:monospace;">COVER SLIDE</div><div style="font-size:22px; font-weight:800; margin:8px 0 4px 0;">${escapeHtml(cleanTopic)}</div>${sm ? `<div style="font-size:12.5px; color:#${pal.subHex};">${escapeHtml(sanitizePdfText(sm[1].trim()))}</div>` : ''}</div>${cards}</div>`;
 }
 
 function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark") {
@@ -1256,40 +1188,45 @@ function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null
             if (s.notes) sl.addNotes(s.notes);
         });
         pptx.writeFile({ fileName: `KIZA_${cleanTopic.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 28)}.pptx` });
-        showNotification("📙 PowerPoint Saved", `Downloaded ${slides.length + 1}-slide deck!`, false, { skipStore: true });
+        showNotification("📙 PowerPoint Downloaded", `Saved ${slides.length + 1}-slide deck!`, false, { skipStore: true });
     } catch (e) { triggerTextDownload(`KIZA_Deck_${Date.now()}.txt`, rawContent); }
 }
 
 // ==========================================================
-// 9. STUDIO MODAL CONTROLLER & PER-CARD SAVED FILE REPLAY
+// 7. INLINE IN-CHAT FILE CARDS (NO MODAL, PROMPT-ONLY EDITING)
 // ==========================================================
-async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
-    let cleanExt = (ext || "pdf").toLowerCase().trim();
-    if (cleanExt === "doc") cleanExt = "docx";
-    if (cleanExt === "xls") cleanExt = "xlsx";
-    const parsed = extractClientTopicAndStyle(topic);
-    const finalTheme = (styleTheme && styleTheme !== "cyber_dark") ? styleTheme : parsed.styleTheme;
-    const finalLayout = (finalTheme === "movie_theater" || layoutFormat === "movie_theater") ? "movie_theater" : (layoutFormat || parsed.layoutFormat || "infographic");
-    if (cleanExt === "pdf" || cleanExt === "pptx") await preloadAllQueryImagesInContent(rawContent);
-
-    const isCurrentChat = !targetSessionId || (typeof currentSessionId !== "undefined" && targetSessionId === currentSessionId);
-    renderInChatVisualFileCard(cleanExt, parsed.cleanTopic, rawContent, embeddedImgBase64, finalTheme, finalLayout, targetSessionId);
-
-    if (isCurrentChat) {
-        lastCompiledFileCache = { ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme: finalTheme, layoutFormat: finalLayout, isPreRenderedAuditHtml: false };
-        kizaContinuityState = { ...kizaContinuityState, type: cleanExt, docExt: cleanExt, title: parsed.cleanTopic, docTheme: finalTheme, docLayout: finalLayout, docRawContent: rawContent, docBlueprint: extractDocumentFormatBlueprint(rawContent, cleanExt, parsed.cleanTopic) };
-        const td = document.getElementById('previewThemeSelect'); if (td && Array.from(td.options).some(o => o.value === finalTheme)) td.value = finalTheme;
-        syncFormatDropdownForFileType(cleanExt, finalLayout);
-        const ed = document.getElementById('previewExportTypeSelect'); if (ed && Array.from(ed.options).some(o => o.value === cleanExt)) ed.value = cleanExt;
-        if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
-        openFilePreviewModal();
-    }
+function buildInlineFilePreviewMarkup(item, scopeId) {
+    const { ext, topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat } = item;
+    if (ext === "xlsx" || ext === "xls") return buildExcelSheetPreviewHTML(topic, rawContent, scopeId);
+    if (ext === "docx" || ext === "doc") return buildWordDocumentHTML(topic, rawContent);
+    if (ext === "pptx" || ext === "ppt") return buildPPTXSlidePreviewHTML(topic, rawContent, embeddedImgBase64, styleTheme);
+    if (ext === "pdf") return buildDecorativeReportHTML(topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat || "infographic").html;
+    return `<pre style="background:#0f172a; color:#f8fafc; padding:16px; border-radius:10px; font-family:monospace; font-size:12px; overflow-x:auto;">${escapeHtml(sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()))}</pre>`;
 }
 
-function openSavedChatFileCard(idx, autoDownload = false, openSplit = false) {
+async function downloadFileCardByIndex(idx) {
     const item = savedChatFileCacheStore[idx];
     if (!item) return;
-    lastCompiledFileCache = { ...item, isPreRenderedAuditHtml: false };
+    const { ext, topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat } = item;
+    const cleanExt = (ext || "pdf").toLowerCase().trim();
+    const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
+    const safeTopic = (tm ? tm[1].trim() : topic || "KIZA_File").replace(/[^a-zA-Z0-9]/g, '_').slice(0, 32);
+
+    if (cleanExt === "xlsx" || cleanExt === "xls") { compileAndDownloadXLSX(topic, rawContent); return; }
+    if (cleanExt === "docx" || cleanExt === "doc") { await compileAndDownloadNativeDOCX(topic, rawContent); return; }
+    if (cleanExt === "pptx" || cleanExt === "ppt") { compileAndDownloadPPTX(topic, rawContent, embeddedImgBase64, styleTheme); return; }
+    if (cleanExt === "pdf") {
+        const htmlOut = buildDecorativeReportHTML(topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat || "infographic").html;
+        downloadHtmlAsPdfDirect(htmlOut, `KIZA_${safeTopic}.pdf`);
+        return;
+    }
+    triggerTextDownload(`KIZA_${safeTopic}.${cleanExt}`, sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()));
+}
+
+function selectFileCardForChatEdit(idx, mode = "edit") {
+    const item = savedChatFileCacheStore[idx];
+    if (!item) return;
+    lastCompiledFileCache = { ...item };
     kizaContinuityState = {
         ...kizaContinuityState,
         type: item.ext,
@@ -1300,105 +1237,98 @@ function openSavedChatFileCard(idx, autoDownload = false, openSplit = false) {
         docRawContent: item.rawContent,
         docBlueprint: extractDocumentFormatBlueprint(item.rawContent, item.ext, item.topic)
     };
-    openFilePreviewModal();
-    if (openSplit) toggleSplitStudioMode(true);
-    if (autoDownload) setTimeout(() => confirmAndDownloadPreviewedFile(), 250);
+    if (mode === "clone") prefillInput(`Copy this .${item.ext.toUpperCase()} format and make a new one on `);
+    else prefillInput(`Edit this .${item.ext.toUpperCase()} (${item.topic}): `);
 }
 
-function switchPreviewExportFormat(newExt) {
-    if (!lastCompiledFileCache) return;
-    const cleanExt = newExt.toLowerCase();
-    lastCompiledFileCache.ext = cleanExt;
-    lastCompiledFileCache.layoutFormat = syncFormatDropdownForFileType(cleanExt, lastCompiledFileCache.layoutFormat);
-    if (!lastCompiledFileCache.isPreRenderedAuditHtml) { kizaContinuityState.type = cleanExt; kizaContinuityState.docExt = cleanExt; kizaContinuityState.docLayout = lastCompiledFileCache.layoutFormat; }
-    openFilePreviewModal();
-}
-
-function openAuditOrChatInPreviewStudio(ext, titleStr, rawTextOrHtml, isHtmlPreview = false) {
-    lastCompiledFileCache = { ext: ext.toLowerCase(), topic: titleStr, rawContent: rawTextOrHtml, embeddedImgBase64: null, styleTheme: "cyber_dark", layoutFormat: "infographic", isPreRenderedAuditHtml: isHtmlPreview };
-    openFilePreviewModal();
-}
-
-function changePreviewLayoutOrTheme() {
-    if (!lastCompiledFileCache) return;
-    lastCompiledFileCache.layoutFormat = document.getElementById('previewLayoutFormatSelect')?.value || "infographic";
-    lastCompiledFileCache.styleTheme = document.getElementById('previewThemeSelect')?.value || "cyber_dark";
-    if (!lastCompiledFileCache.isPreRenderedAuditHtml) { kizaContinuityState.docLayout = lastCompiledFileCache.layoutFormat; kizaContinuityState.docTheme = lastCompiledFileCache.styleTheme; }
-    openFilePreviewModal();
-}
-
-function openFilePreviewModal() {
-    if (!lastCompiledFileCache) return;
-    const { ext, topic, rawContent, embeddedImgBase64, styleTheme, isPreRenderedAuditHtml } = lastCompiledFileCache;
-    const layoutFormat = syncFormatDropdownForFileType(ext, lastCompiledFileCache.layoutFormat);
-    lastCompiledFileCache.layoutFormat = layoutFormat;
-    const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
-    const title = sanitizePdfText(tm ? tm[1].trim() : extractClientTopicAndStyle(topic).cleanTopic);
-
-    document.getElementById('filePreviewModalTitle').innerText = `🎨 KIZA Pro Studio • ${title} (.${ext.toUpperCase()})`;
-    document.getElementById('confirmDownloadBtn').innerText = `⬇️ Download .${ext.toUpperCase()}`;
-    const vp = document.getElementById('filePreviewViewport'), sb = document.getElementById('previewLayoutThemeSelectors');
-    vp.spellcheck = false;
-
-    if (isPreRenderedAuditHtml) { if (sb) sb.style.display = "none"; vp.contentEditable = "false"; vp.innerHTML = rawContent; }
-    else if (ext === "xlsx" || ext === "xls") { if (sb) sb.style.display = "flex"; vp.contentEditable = "false"; vp.innerHTML = buildExcelSheetPreviewHTML(title, rawContent, layoutFormat); }
-    else if (ext === "docx" || ext === "doc") { if (sb) sb.style.display = "flex"; vp.contentEditable = "true"; vp.innerHTML = buildWordDocumentHTML(title, rawContent, layoutFormat); }
-    else if (ext === "pptx" || ext === "ppt") { if (sb) sb.style.display = "flex"; vp.contentEditable = "true"; vp.innerHTML = buildPPTXSlidePreviewHTML(title, rawContent, embeddedImgBase64, styleTheme); }
-    else if (ext === "pdf") { if (sb) sb.style.display = "flex"; vp.contentEditable = "true"; vp.innerHTML = buildDecorativeReportHTML(title, rawContent, embeddedImgBase64, styleTheme, layoutFormat || "infographic").html; }
-    else { if (sb) sb.style.display = "none"; vp.contentEditable = "true"; vp.innerHTML = `<pre style="background:#0f172a; color:#f8fafc; padding:18px; border-radius:10px; font-family:monospace; font-size:12px;">${escapeHtml(sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()))}</pre>`; }
-    renderMathInElementSafe(vp);
-    const modal = document.getElementById('filePreviewModal');
-    modal.classList.toggle('split-docked', isSplitStudioActive);
-    modal.style.display = "flex";
-}
-
-function closeFilePreviewModal() {
-    document.getElementById('filePreviewModal').style.display = "none";
-    if (isSplitStudioActive && document.getElementById('codeSandboxModal')?.style.display !== 'flex') toggleSplitStudioMode(false);
-}
-
-async function confirmAndDownloadPreviewedFile() {
-    if (!lastCompiledFileCache) return;
-    const { ext, topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat } = lastCompiledFileCache;
-    const cleanExt = (ext || "pdf").toLowerCase().trim();
-    const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
-    const safeTopic = (tm ? tm[1].trim() : topic || "KIZA_Export").replace(/[^a-zA-Z0-9]/g, '_').slice(0, 32);
-
-    if (cleanExt === "xlsx" || cleanExt === "xls") { compileAndDownloadXLSX(topic, rawContent); return; }
-    if (cleanExt === "doc" || cleanExt === "docx") { await compileAndDownloadNativeDOCX(topic, rawContent, layoutFormat); return; }
-    if (cleanExt === "pptx" || cleanExt === "ppt") { compileAndDownloadPPTX(topic, rawContent, embeddedImgBase64, styleTheme); return; }
-    if (cleanExt === "pdf") {
-        const vp = document.getElementById('filePreviewViewport');
-        html2pdf().set({
-            margin: [8, 8, 8, 8], filename: `KIZA_${safeTopic}.pdf`,
-            image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-            pagebreak: { mode: ['avoid-all', 'css', 'legacy'], before: '.kiza-page-break', avoid: ['.kiza-avoid-break', 'tr', 'table'] }
-        }).from(vp.firstElementChild || vp).save();
-        return;
+function toggleInlineFilePreview(cardId, idx) {
+    const previewEl = document.getElementById(`${cardId}_preview`);
+    const btnEl = document.getElementById(`${cardId}_toggleBtn`);
+    if (!previewEl) return;
+    const isHidden = previewEl.style.display === "none";
+    if (isHidden) {
+        if (!previewEl.getAttribute('data-rendered')) {
+            const item = savedChatFileCacheStore[idx];
+            if (item) {
+                previewEl.innerHTML = buildInlineFilePreviewMarkup(item, `${cardId}_xl`);
+                renderMathInElementSafe(previewEl);
+                previewEl.setAttribute('data-rendered', '1');
+            }
+        }
+        previewEl.style.display = "block";
+        if (btnEl) btnEl.innerText = "🙈 Hide File";
+    } else {
+        previewEl.style.display = "none";
+        if (btnEl) btnEl.innerText = "👁️ View File";
     }
-    triggerTextDownload(`KIZA_${safeTopic}.${cleanExt}`, sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()));
 }
 
-function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
+async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
+    let cleanExt = (ext || "pdf").toLowerCase().trim();
+    if (cleanExt === "doc") cleanExt = "docx";
+    if (cleanExt === "xls") cleanExt = "xlsx";
+    const parsed = extractClientTopicAndStyle(topic);
+    const finalTheme = (styleTheme && styleTheme !== "cyber_dark") ? styleTheme : parsed.styleTheme;
+    const finalLayout = (finalTheme === "movie_theater" || layoutFormat === "movie_theater") ? "movie_theater" : (layoutFormat || parsed.layoutFormat || "infographic");
+    if (cleanExt === "pdf" || cleanExt === "pptx") await preloadAllQueryImagesInContent(rawContent);
+
+    const isCurrentChat = !targetSessionId || (typeof currentSessionId !== "undefined" && targetSessionId === currentSessionId);
+    renderInChatVisualFileCard(cleanExt, parsed.cleanTopic, rawContent, embeddedImgBase64, finalTheme, finalLayout, targetSessionId, isCurrentChat);
+
+    if (isCurrentChat) {
+        lastCompiledFileCache = { ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme: finalTheme, layoutFormat: finalLayout };
+        kizaContinuityState = { ...kizaContinuityState, type: cleanExt, docExt: cleanExt, title: parsed.cleanTopic, docTheme: finalTheme, docLayout: finalLayout, docRawContent: rawContent, docBlueprint: extractDocumentFormatBlueprint(rawContent, cleanExt, parsed.cleanTopic) };
+        if (typeof playTacticalSFX === "function") playTacticalSFX("complete");
+    }
+}
+
+function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null, autoExpand = false) {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
     if (cleanExt === "doc") cleanExt = "docx";
     if (cleanExt === "xls") cleanExt = "xlsx";
     const parsed = buildDecorativeReportHTML(topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat);
     const fIdx = savedChatFileCacheStore.length;
-    savedChatFileCacheStore.push({ ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme, layoutFormat });
+    const item = { ext: cleanExt, topic: parsed.cleanTopic, rawContent, embeddedImgBase64, styleTheme, layoutFormat };
+    savedChatFileCacheStore.push(item);
 
     const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
     if (!logBox) return;
+
+    const cardId = `kiza_file_${Date.now()}_${fIdx}`;
+    const extIcon = { pdf: "📕", docx: "📘", xlsx: "📗", pptx: "📙", csv: "📊" }[cleanExt] || "📄";
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
-    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--card-border); padding-bottom:8px; margin-bottom:8px; flex-wrap:wrap; gap:6px;"><div><span style="font-size:10.5px; font-weight:700; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🎨 ${cleanExt.toUpperCase()} Ready</span><div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false)">👁️ View &amp; Edit</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, false, false); closeFilePreviewModal(); prefillInput('Copy this file format and make a new one on ')">📋 Copy Format</button><button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="openSavedChatFileCard(${fIdx}, false, true)">◧ Split View</button><button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="openSavedChatFileCard(${fIdx}, true, false)">⬇️ Download .${cleanExt.toUpperCase()}</button></div></div><div style="font-size:11.5px; color:var(--text-muted);">Edit in place, copy this exact format, or open Split View!</div>`;
+    card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+                <span style="font-size:10.5px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">${extIcon} .${cleanExt.toUpperCase()} File</span>
+                <div style="font-weight:700; font-size:13.5px; margin-top:5px;">${escapeHtml(parsed.cleanTopic)}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" id="${cardId}_toggleBtn" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="toggleInlineFilePreview('${cardId}', ${fIdx})">${autoExpand ? '🙈 Hide File' : '👁️ View File'}</button>
+                <button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="selectFileCardForChatEdit(${fIdx}, 'edit')">✏️ Edit in Chat</button>
+                <button type="button" class="chip-btn" style="width:auto; padding:6px 11px; font-size:11px;" onclick="selectFileCardForChatEdit(${fIdx}, 'clone')">📋 Copy Format</button>
+                <button type="button" class="send-btn" style="padding:6px 13px; font-size:11px;" onclick="downloadFileCardByIndex(${fIdx})">⬇️ Download .${cleanExt.toUpperCase()}</button>
+            </div>
+        </div>
+        <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">Prompt directly in chat to edit slides, pages, colors, or convert to another format.</div>
+        <div id="${cardId}_preview" style="display:${autoExpand ? 'block' : 'none'}; margin-top:10px; max-height:480px; overflow-y:auto; border:1px solid var(--card-border); border-radius:10px; background:#cbd5e1; padding:10px;"></div>
+    `;
     logBox.appendChild(card);
+
+    if (autoExpand) {
+        const previewEl = card.querySelector(`#${cardId}_preview`);
+        if (previewEl) {
+            previewEl.innerHTML = buildInlineFilePreviewMarkup(item, `${cardId}_xl`);
+            previewEl.setAttribute('data-rendered', '1');
+            renderMathInElementSafe(previewEl);
+        }
+    }
     if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
 // ==========================================================
-// 10. CODE SANDBOX, KATEX, MERMAID, CHARTS, QUIZ & FORENSIC PDF
+// 8. CODE SANDBOX, KATEX, MERMAID, CHARTS, QUIZ & DIRECT EXPORTS
 // ==========================================================
 function renderMathInElementSafe(el) {
     if (!el || typeof renderMathInElement !== "function") return;
@@ -1471,7 +1401,7 @@ function extractAndRenderCodeBlocks(rawText, targetSessionId = null) {
         const idx = generatedCodeSnippetsStore.length; generatedCodeSnippetsStore.push({ lang, code, filename: fn });
         const run = ["html","htm","javascript","js","svg"].includes(lang), card = document.createElement('div');
         card.className = "code-block-card";
-        card.innerHTML = `<div class="code-block-header"><div style="display:flex; align-items:center; gap:8px;"><span style="background:rgba(56,189,248,0.15); color:#38bdf8; padding:3px 8px; border-radius:6px; font-weight:700;">${escapeHtml(lang.toUpperCase())}</span><span style="color:#e2e8f0;">${escapeHtml(fn)}</span></div><div style="display:flex; gap:6px; flex-wrap:wrap;">${run ? `<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#10b981; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx})">▶ Run Live</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx}); toggleSplitStudioMode(true);">◧ Split</button>` : ''}<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#334155; color:#f8fafc;" onclick="copyCodeSnippetByIndex(${idx})">📋 Copy</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="downloadCodeSnippetByIndex(${idx})">⬇️ Save</button></div></div><pre class="code-block-pre"><code>${escapeHtml(code)}</code></pre>`;
+        card.innerHTML = `<div class="code-block-header"><div style="display:flex; align-items:center; gap:8px;"><span style="background:rgba(56,189,248,0.15); color:#38bdf8; padding:3px 8px; border-radius:6px; font-weight:700;">${escapeHtml(lang.toUpperCase())}</span><span style="color:#e2e8f0;">${escapeHtml(fn)}</span></div><div style="display:flex; gap:6px; flex-wrap:wrap;">${run ? `<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#10b981; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx})">▶ Run Live</button>` : ''}<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#334155; color:#f8fafc;" onclick="copyCodeSnippetByIndex(${idx})">📋 Copy</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="downloadCodeSnippetByIndex(${idx})">⬇️ Save</button></div></div><pre class="code-block-pre"><code>${escapeHtml(code)}</code></pre>`;
         logBox.appendChild(card);
         if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
     }
@@ -1480,17 +1410,17 @@ function extractAndRenderCodeBlocks(rawText, targetSessionId = null) {
 function openCodeSandboxByIndex(idx) {
     const item = generatedCodeSnippetsStore[idx]; if (!item) return;
     currentSandboxCodeObj = item;
-    document.getElementById('codeSandboxTitle').innerText = `💻 KIZA Isolated Sandbox • ${item.filename}`;
+    document.getElementById('codeSandboxTitle').innerText = `💻 KIZA Live App Runner • ${item.filename}`;
     let h = item.code;
     if (item.lang === "javascript" || item.lang === "js") h = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;background:#0f172a;color:#f8fafc;"><pre id="out"></pre><script>console.log=(...a)=>document.getElementById('out').innerText+=a.join(' ')+'\\n'; try{${item.code}}catch(e){document.getElementById('out').innerText+=e.message}<\/script></body></html>`;
     const hook = `<script>window.onerror=(m,s,l)=>window.parent.postMessage({type:'kiza_sandbox_error',message:m+' (Line '+l+')'},'*');<\/script>`;
     document.getElementById('codeSandboxIframe').srcdoc = h.includes("<head>") ? h.replace("<head>", "<head>" + hook) : (hook + h);
-    const modal = document.getElementById('codeSandboxModal'); modal.classList.toggle('split-docked', isSplitStudioActive); modal.style.display = "flex";
+    document.getElementById('codeSandboxModal').style.display = "flex";
 }
 window.addEventListener('message', (e) => { if (e.data?.type === 'kiza_sandbox_error') { const b = document.getElementById('sandboxDiagnosticBanner'), t = document.getElementById('sandboxDiagnosticText'); if (b && t) { t.innerText = `⚠️ Runtime Error: ${e.data.message}`; b.style.display = "flex"; } } });
 function reloadCurrentSandboxIframe() { const i = document.getElementById('codeSandboxIframe'); if (i?.srcdoc) { const d = i.srcdoc; i.srcdoc = ""; setTimeout(() => { i.srcdoc = d; }, 40); } }
 function autoFixCurrentSandboxCode() { if (!currentSandboxCodeObj?.code) return; closeCodeSandboxModal(); document.getElementById('textInput').value = `Fix and complete this single-file HTML5 app:\n${currentSandboxCodeObj.code.slice(0, 700)}`; submitCommand(); }
-function closeCodeSandboxModal() { document.getElementById('codeSandboxModal').style.display = "none"; document.getElementById('codeSandboxIframe').srcdoc = ""; if (isSplitStudioActive && document.getElementById('filePreviewModal')?.style.display !== 'flex') toggleSplitStudioMode(false); }
+function closeCodeSandboxModal() { document.getElementById('codeSandboxModal').style.display = "none"; document.getElementById('codeSandboxIframe').srcdoc = ""; }
 function copyCodeSnippetByIndex(i) { const x = generatedCodeSnippetsStore[i]; if (x) { navigator.clipboard.writeText(x.code); showNotification("Copied", `Copied ${x.filename}`, false, { skipStore: true }); } }
 function downloadCodeSnippetByIndex(i) { const x = generatedCodeSnippetsStore[i]; if (x) triggerTextDownload(x.filename, x.code); }
 function copyCurrentSandboxCode() { if (currentSandboxCodeObj?.code) { navigator.clipboard.writeText(currentSandboxCodeObj.code); showNotification("Copied", "Code copied!", false, { skipStore: true }); } }
@@ -1559,16 +1489,13 @@ function collectActiveChatMessagesFromDOM() {
     });
     return items;
 }
-function exportCurrentActiveChatTXT() { const m = collectActiveChatMessagesFromDOM(); if (m.length) openAuditOrChatInPreviewStudio("txt", "Live_Chat", m.map(x => `[${x.time}] ${x.message}`).join("\n"), false); }
-function exportCurrentActiveChatPDF() { const m = collectActiveChatMessagesFromDOM(); if (m.length) openAuditOrChatInPreviewStudio("pdf", `Chat_${cleanDisplayNameOnly(currentUser)}`, `<div style="font-family:'Inter',sans-serif; background:#fff; color:#0f172a; padding:24px;"><h2 style="color:#0284c7;">KIZA Chat Export</h2>${m.map(x => `<div class="kiza-avoid-break" style="margin-bottom:10px; padding:10px 14px; border-left:4px solid ${x.sender==='KIZA'?'#0284c7':'#4f46e5'}; background:#f8fafc;"><b>[${x.time}]</b> ${escapeHtml(x.message)}</div>`).join("")}</div>`, true); }
-function exportArchiveTXT() { if (currentArchiveExportData.length) openAuditOrChatInPreviewStudio("txt", "Saved_Archive", currentArchiveExportData.map(m => `[${m.time}] [${m.sender}]: ${m.message}`).join("\n"), false); }
-function exportArchivePDF() { if (currentArchiveExportData.length) openAuditOrChatInPreviewStudio("pdf", "Saved_Archive", `<div style="font-family:'Inter',sans-serif; padding:22px; background:#fff; color:#0f172a;"><h2 style="color:#0284c7;">KIZA Saved Chat Archive</h2>${currentArchiveExportData.map(m => `<div class="kiza-avoid-break" style="margin-bottom:8px; padding:8px 12px; border-left:3px solid #0284c7; background:#f8fafc;"><b>[${m.time}] ${escapeHtml(m.sender)}:</b> ${escapeHtml(m.message)}</div>`).join("")}</div>`, true); }
-function exportSecurityReportCSV() { if (cachedThreatLogs.length) openAuditOrChatInPreviewStudio("csv", "Security_Audit", ["ID,Timestamp,Event,User,IP,Details", ...cachedThreatLogs.map(t => `${t.id},"${t.timestamp}","${t.event_type}","${t.username}","${t.ip_address}","${String(t.details || '').replace(/"/g, '""')}"`)].join("\n"), false); }
-function exportSecurityReportTXT() { if (cachedThreatLogs.length) openAuditOrChatInPreviewStudio("txt", "Security_Audit", cachedThreatLogs.map(t => `[${t.timestamp}] ${t.event_type} | ${t.username} | ${t.ip_address} | ${t.details}`).join("\n"), false); }
+function exportCurrentActiveChatTXT() { const m = collectActiveChatMessagesFromDOM(); if (m.length) triggerTextDownload(`KIZA_Chat_${Date.now()}.txt`, m.map(x => `[${x.time}] ${x.message}`).join("\n")); }
+function exportCurrentActiveChatPDF() { const m = collectActiveChatMessagesFromDOM(); if (m.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; background:#fff; color:#0f172a; padding:24px;"><h2 style="color:#0284c7;">KIZA Chat Export</h2>${m.map(x => `<div class="kiza-avoid-break" style="margin-bottom:10px; padding:10px 14px; border-left:4px solid ${x.sender==='KIZA'?'#0284c7':'#4f46e5'}; background:#f8fafc;"><b>[${x.time}]</b> ${escapeHtml(x.message)}</div>`).join("")}</div>`, `KIZA_Chat_${cleanDisplayNameOnly(currentUser)}.pdf`); }
+function exportArchiveTXT() { if (currentArchiveExportData.length) triggerTextDownload(`KIZA_Archive_${Date.now()}.txt`, currentArchiveExportData.map(m => `[${m.time}] [${m.sender}]: ${m.message}`).join("\n")); }
+function exportArchivePDF() { if (currentArchiveExportData.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; padding:22px; background:#fff; color:#0f172a;"><h2 style="color:#0284c7;">KIZA Saved Chat Archive</h2>${currentArchiveExportData.map(m => `<div class="kiza-avoid-break" style="margin-bottom:8px; padding:8px 12px; border-left:3px solid #0284c7; background:#f8fafc;"><b>[${m.time}] ${escapeHtml(m.sender)}:</b> ${escapeHtml(m.message)}</div>`).join("")}</div>`, `KIZA_Saved_Archive.pdf`); }
+function exportSecurityReportCSV() { if (cachedThreatLogs.length) triggerTextDownload(`KIZA_Security_Audit.csv`, ["ID,Timestamp,Event,User,IP,Details", ...cachedThreatLogs.map(t => `${t.id},"${t.timestamp}","${t.event_type}","${t.username}","${t.ip_address}","${String(t.details || '').replace(/"/g, '""')}"`)].join("\n")); }
+function exportSecurityReportTXT() { if (cachedThreatLogs.length) triggerTextDownload(`KIZA_Security_Audit.txt`, cachedThreatLogs.map(t => `[${t.timestamp}] ${t.event_type} | ${t.username} | ${t.ip_address} | ${t.details}`).join("\n")); }
 
-// ==========================================================
-// 11. OFFICIAL KIZA SECURITY MANAGEMENT FORENSIC RECORD PDF
-// ==========================================================
 function exportSecurityReportPDF() {
     if (!cachedThreatLogs || !cachedThreatLogs.length) {
         showNotification("No Records", "No security incidents available to export.", true, { skipStore: true });
@@ -1608,5 +1535,5 @@ function exportSecurityReportPDF() {
     }).join("");
 
     const dossier = `<div style="font-family:'Inter',Arial,sans-serif; background:#fff; color:#0f172a; padding:22px 26px; border-radius:10px; border:1px solid #cbd5e1;"><div class="kiza-avoid-break" style="background:linear-gradient(135deg,#090d16 0%,#1e293b 70%,#450a0a 100%); color:#fff; padding:18px 22px; border-radius:10px; border-bottom:4px solid #dc2626; margin-bottom:16px;"><div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.18); padding-bottom:8px; margin-bottom:10px;"><span style="font-family:monospace; font-size:9px; font-weight:800; color:#fca5a5; letter-spacing:2px;">CONFIDENTIAL • INTERNAL SECURITY RECORD • RANKS 1–4</span><span style="font-family:monospace; font-size:9px; font-weight:800; background:#dc2626; padding:2px 8px; border-radius:4px;">OFFICIAL AUDIT</span></div><div style="display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap;"><div><div style="font-size:21px; font-weight:900; letter-spacing:1.2px; color:#fff;">KIZA SECURITY MANAGEMENT</div><div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Forensic Intrusion Ledger, IP Geolocation &amp; Evidence Record</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; color:#e2e8f0; border-left:1px solid rgba(255,255,255,0.22); padding-left:12px;"><div><b>RECORD ID:</b> ${escapeHtml(reportId)}</div><div><b>OFFICER:</b> ${escapeHtml(officerName)} (${escapeHtml(officerRank)})</div><div><b>ISSUED:</b> ${escapeHtml(nowIst)} IST</div></div></div></div><div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px;"><div style="background:#f8fafc; border:1px solid #cbd5e1; border-top:3px solid #0f172a; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TOTAL INCIDENTS</div><div style="font-size:19px; font-weight:900;">${cachedThreatLogs.length}</div></div><div style="background:#fef2f2; border:1px solid #fecaca; border-top:3px solid #dc2626; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#991b1b;">CRITICAL THREATS</div><div style="font-size:19px; font-weight:900; color:#dc2626;">${critCount}</div></div><div style="background:#eff6ff; border:1px solid #bfdbfe; border-top:3px solid #1d4ed8; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#1e40af;">UNIQUE SOURCE IPs</div><div style="font-size:19px; font-weight:900; color:#1d4ed8;">${uniqueIps.size}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #059669; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">VISUAL EVIDENCE</div><div style="font-size:19px; font-weight:900; color:#059669;">${evCount}</div></div></div>${liveBanBanner ? `<div class="kiza-avoid-break" style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #b91c1c; border-radius:8px; padding:9px 12px; margin-bottom:14px; font-size:10.5px; color:#7f1d1d;"><b>ACTIVE ENFORCEMENT ROSTER:</b> ${escapeHtml(liveBanBanner)}</div>` : ''}<div style="font-size:11px; font-weight:800; border-bottom:2px solid #0f172a; padding-bottom:5px; margin-bottom:12px;">CHRONOLOGICAL INCIDENT &amp; EVIDENCE LOG (${cachedThreatLogs.length})</div>${cardsHtml}<div class="kiza-avoid-break" style="margin-top:14px; padding-top:10px; border-top:2px solid #0f172a; display:flex; justify-content:space-between; font-family:monospace; font-size:9px; color:#475569;"><span><b>KIZA SECURITY MANAGEMENT</b> • RECORD ${escapeHtml(reportId)} • DO NOT DISTRIBUTE</span><span>AUTHORIZED: ${escapeHtml(officerName)} • ${escapeHtml(nowIst)} IST</span></div></div>`;
-    openAuditOrChatInPreviewStudio("pdf", "Security_Management_Record", dossier, true);
+    downloadHtmlAsPdfDirect(dossier, `KIZA_Security_Record_${reportId}.pdf`);
 }
