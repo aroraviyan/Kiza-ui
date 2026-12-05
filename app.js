@@ -80,7 +80,6 @@ function retryPreBootTurnstileGate() {
         );
         return;
     }
-    // If the Turnstile script never loaded (e.g. opened offline then reconnected), inject it dynamically
     if (typeof window.turnstile === "undefined" && !document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')) {
         const sc = document.createElement('script');
         sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -200,13 +199,11 @@ async function handlePreBootTurnstileSuccess(cfToken) {
             window.__kizaPageGateToken = data.page_gate_token;
             setPreBootStatus("✓ Page Pass Active! Launching KIZA...", "#34d399");
 
-            // If KIZA already booted once and user only re-verified after 60-min expiry, return immediately
             if (kizaHasBootedOnce) {
                 setTimeout(() => dismissKizaBootScreen(), 250);
                 return;
             }
 
-            // Transition smoothly from Stage 0 -> Stage 1 (Wi-Fi Diagnostics & Boot Loader)
             const prePane = document.getElementById('kizaPreBootPane');
             const bootPane = document.getElementById('kizaBootLoaderPane');
             if (prePane) prePane.style.display = "none";
@@ -214,14 +211,11 @@ async function handlePreBootTurnstileSuccess(cfToken) {
             await runKizaStartupBootSequence();
         } else {
             window.__kizaPageGateToken = "";
-            setPreBootStatus(data?.message || "Verification rejected — please try again.", "#f87171");
+            setPreBootStatus(data?.message || "Verification rejected — tap Retry.", "#f87171");
             showPreBootError(
                 "🛡️ Verification Rejected",
                 data?.message || "Cloudflare rejected the token (or TURNSTILE_SECRET_KEY is missing on Render). Tap Retry to verify again."
             );
-            if (kizaTurnstileWidgetId !== null && typeof window.turnstile !== "undefined") {
-                try { window.turnstile.reset(kizaTurnstileWidgetId); } catch (e) {}
-            }
         }
     } catch (e) {
         window.__kizaPageGateToken = "";
@@ -328,7 +322,6 @@ async function runKizaStartupBootSequence() {
     setBootProgress(14, "Running 3-tier Wi-Fi & network diagnostics...");
     setBootWifiBadge("📶 Checking Wi-Fi signal & speed...", "info");
 
-    // Step 1: Browser Network API Check
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
     const effType = conn?.effectiveType ? String(conn.effectiveType).toUpperCase() : "";
     const downlinkMbps = (typeof conn?.downlink === "number" && conn.downlink > 0) ? conn.downlink : null;
@@ -344,7 +337,6 @@ async function runKizaStartupBootSequence() {
         return;
     }
 
-    // Step 2: 2-Ping Steady Latency & Jitter Probe against KIZA Brain
     setBootProgress(34, "Probing KIZA Brain latency & packet stability...");
     setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Probe 1/2');
 
@@ -369,7 +361,6 @@ async function runKizaStartupBootSequence() {
         return;
     }
 
-    // Second quick ping measures steady latency (after cold start) & Wi-Fi jitter
     setBootProgress(54, "Measuring Wi-Fi jitter & steady ping...");
     const probe2 = await fetchHealthWithTimeout(6000);
     const steadyRtt = probe2.ok ? probe2.rttMs : probe1.rttMs;
@@ -393,7 +384,6 @@ async function runKizaStartupBootSequence() {
         if (pingEl) { pingEl.innerText = `⚡ ${steadyRtt}ms`; pingEl.style.color = "var(--success)"; }
     }
 
-    // Step 3: Load Required Client Engines & User Features
     setBootProgress(74, "Loading Media, Document, Math & Voice engines...");
     setBootStepState('bootStepEngines', '', '<span class="boot-spinner-dot"></span>');
     try {
@@ -410,7 +400,6 @@ async function runKizaStartupBootSequence() {
         setBootStepState('bootStepEngines', 'warn', '✓ Core Ready');
     }
 
-    // Step 4: Verify Existing HMAC Session (or Leave Clean Login Modal Open)
     setBootProgress(90, "Syncing account & session...");
     setBootStepState('bootStepSecurity', '', '<span class="boot-spinner-dot"></span>');
 
@@ -1449,7 +1438,7 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF PART 3 OF 6 (app.js TOP HALF) — PASTE PART 4 DIRECTLY BELOW THIS LINE ===
+// === END OF PART 1 OF 2 (app.js TOP HALF) — PASTE PART 2 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
