@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.2 — RAM-ONLY TURNSTILE PAGE PASS, GMAIL OTP, HD MEDIA & INLINE FILES
+// KIZA v12.4 — MULTI-DOMAIN AUTO-OTP FLOW, RAM PAGE PASS & 30FPS TRANSITION VIDEO ENGINE
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -17,35 +17,100 @@ const activeChartInstances = {};
 const webImageCache = {};
 
 // ==========================================================
-// 1. RAM-ONLY PAGE PASS GUARD (60-MIN IP-BOUND, CLEARED ON RELOAD)
+// 1. MULTI-DOMAIN EMAIL VALIDATOR, SEPARATE AUTO-OTP SCREEN (40s RESEND) & RAM PAGE PASS
 // ==========================================================
 window.__kizaPageGateToken = "";
+window.__kizaOtpSubmitBypass = false;
 let kizaOtpCooldownTimer = null;
 
+function isValidEmailAddress(emailStr) {
+    return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(emailStr || "").trim());
+}
+// Backward-compatible alias
 function isValidGmailAddress(emailStr) {
-    return /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(String(emailStr || "").trim());
+    return isValidEmailAddress(emailStr);
 }
 
-async function sendGmailOtpCode() {
+function isSignupTabActive() {
+    return Boolean(document.getElementById('signupTab')?.classList.contains('active'));
+}
+
+function startOtpResendCooldown(seconds = 40) {
+    const btn = document.getElementById('sendOtpBtn');
+    if (!btn) return;
+    clearInterval(kizaOtpCooldownTimer);
+    let sec = Math.max(1, Number(seconds) || 40);
+    btn.disabled = true;
+    btn.innerText = `Resend in ${sec}s`;
+    kizaOtpCooldownTimer = setInterval(() => {
+        sec--;
+        if (!btn) { clearInterval(kizaOtpCooldownTimer); return; }
+        if (sec <= 0) {
+            clearInterval(kizaOtpCooldownTimer);
+            btn.disabled = false;
+            btn.innerText = "🔄 Resend Code";
+        } else {
+            btn.innerText = `Resend in ${sec}s`;
+        }
+    }, 1000);
+}
+
+function showAuthOtpScreen(emailStr, statusMsg = "") {
+    const mainPane = document.getElementById('authMainPane');
+    const otpPane = document.getElementById('authOtpScreen');
+    const targetDisp = document.getElementById('otpTargetEmailDisplay');
+    const otpStatus = document.getElementById('otpScreenStatus');
+    const otpInp = document.getElementById('authOtpInput');
+
+    if (mainPane) mainPane.style.display = "none";
+    if (otpPane) otpPane.style.display = "flex";
+    if (targetDisp) targetDisp.innerText = emailStr;
+    if (otpStatus) {
+        otpStatus.style.color = "var(--accent-primary)";
+        otpStatus.innerText = statusMsg || "✓ Code sent! Check your Inbox or Spam folder.";
+    }
+    if (otpInp) {
+        otpInp.value = "";
+        setTimeout(() => otpInp.focus(), 60);
+    }
+}
+
+function backToAuthMainPane() {
+    const mainPane = document.getElementById('authMainPane');
+    const otpPane = document.getElementById('authOtpScreen');
+    const otpInp = document.getElementById('authOtpInput');
+    if (otpPane) otpPane.style.display = "none";
+    if (mainPane) mainPane.style.display = "flex";
+    if (otpInp) otpInp.value = "";
+}
+
+async function sendGmailOtpCode(isResend = false) {
     const emailInp = document.getElementById('authUser');
     const errEl = document.getElementById('authError');
-    const btn = document.getElementById('sendOtpBtn');
+    const otpStatus = document.getElementById('otpScreenStatus');
+    const resendBtn = document.getElementById('sendOtpBtn');
     const email = (emailInp ? emailInp.value : "").trim().toLowerCase();
 
-    if (!isValidGmailAddress(email)) {
-        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Please enter a valid @gmail.com address first."; }
+    const setFeedback = (msg, isError = false) => {
+        const col = isError ? "var(--danger)" : "var(--accent-primary)";
+        if (isResend && otpStatus) { otpStatus.style.color = col; otpStatus.innerText = msg; }
+        else if (errEl) { errEl.style.color = col; errEl.innerText = msg; }
+    };
+
+    if (!isValidEmailAddress(email)) {
+        setFeedback("📧 Please enter a valid email address (Gmail, Outlook, Yahoo, etc.).", true);
         emailInp?.focus();
-        return;
+        return { ok: false };
     }
     if (!window.__kizaPageGateToken) {
         if (typeof openPreBootTurnstileGate === "function") {
             openPreBootTurnstileGate("Page verification required — please verify once to continue.");
         }
-        return;
+        return { ok: false };
     }
 
-    if (btn) { btn.disabled = true; btn.innerText = "Sending..."; }
-    if (errEl) { errEl.style.color = "var(--accent-primary)"; errEl.innerText = `Sending 6-digit code to ${email}...`; }
+    if (isResend && resendBtn) { resendBtn.disabled = true; resendBtn.innerText = "Sending..."; }
+    setFeedback(`Verifying ${email} & sending 6-digit code...`, false);
 
     try {
         const base = (typeof SERVER_URL !== "undefined" && SERVER_URL) ? SERVER_URL : "https://kiza-brain.onrender.com";
@@ -58,43 +123,128 @@ async function sendGmailOtpCode() {
 
         if (data && data.gate_expired) {
             window.__kizaPageGateToken = "";
-            if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
+            if (isResend && resendBtn) { resendBtn.disabled = false; resendBtn.innerText = "🔄 Resend Code"; }
             if (typeof openPreBootTurnstileGate === "function") {
                 openPreBootTurnstileGate(data.message || "Verification expired — please verify once again.");
             }
-            return;
+            return { ok: false };
         }
 
         if (data && data.success) {
-            if (errEl) { errEl.style.color = "var(--success)"; errEl.innerText = `✓ Code sent to ${email}! Check Inbox or Spam.`; }
-            document.getElementById('authOtpInput')?.focus();
-            let sec = 45;
-            clearInterval(kizaOtpCooldownTimer);
-            kizaOtpCooldownTimer = setInterval(() => {
-                sec--;
-                if (!btn) { clearInterval(kizaOtpCooldownTimer); return; }
-                if (sec <= 0) {
-                    clearInterval(kizaOtpCooldownTimer);
-                    btn.disabled = false;
-                    btn.innerText = "📧 Resend Code";
-                } else {
-                    btn.innerText = `Wait ${sec}s`;
-                }
-            }, 1000);
+            const waitSec = Number(data.resend_after_seconds) || 40;
+            if (!isResend) {
+                showAuthOtpScreen(email, `✓ 6-digit code sent to ${email}! Check Inbox or Spam.`);
+            } else if (otpStatus) {
+                otpStatus.style.color = "var(--success)";
+                otpStatus.innerText = `✓ New 6-digit code sent to ${email}!`;
+            }
+            startOtpResendCooldown(waitSec);
+            return { ok: true };
         } else {
-            if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
-            if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = data?.message || "Could not send code."; }
+            if (isResend && resendBtn) {
+                if (data?.retry_after_seconds && data.retry_after_seconds > 0) {
+                    startOtpResendCooldown(data.retry_after_seconds);
+                } else {
+                    resendBtn.disabled = false;
+                    resendBtn.innerText = "🔄 Resend Code";
+                }
+            }
+            setFeedback(data?.message || "That email ID does not exist or cannot receive mail.", true);
+            return { ok: false };
         }
     } catch (e) {
-        if (btn) { btn.disabled = false; btn.innerText = "📧 Send Code"; }
-        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "Server error sending code. Try again."; }
+        if (isResend && resendBtn) { resendBtn.disabled = false; resendBtn.innerText = "🔄 Resend Code"; }
+        setFeedback("Server error verifying email. Please try again.", true);
+        return { ok: false };
     }
 }
 
-(function initPageGateAndGmailGuard() {
+async function verifyOtpAndCompleteSignup() {
+    const otpInp = document.getElementById('authOtpInput');
+    const otpStatus = document.getElementById('otpScreenStatus');
+    const confirmBtn = document.getElementById('verifyOtpConfirmBtn');
+    const code = (otpInp ? otpInp.value : "").trim();
+
+    if (!/^\d{6}$/.test(code)) {
+        if (otpStatus) {
+            otpStatus.style.color = "var(--danger)";
+            otpStatus.innerText = "📧 Please enter the 6-digit verification code.";
+        }
+        otpInp?.focus();
+        return;
+    }
+
+    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.innerText = "Verifying..."; }
+    if (otpStatus) { otpStatus.style.color = "var(--accent-primary)"; otpStatus.innerText = "Verifying code & creating your account..."; }
+
+    try {
+        window.__kizaOtpSubmitBypass = true;
+        if (typeof window.__kizaOrigPerformAuth === "function") {
+            await window.__kizaOrigPerformAuth();
+        }
+    } finally {
+        window.__kizaOtpSubmitBypass = false;
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.innerText = "✓ Verify & Create Account"; }
+    }
+}
+
+(function initMultiDomainAuthAndOtpController() {
     const rawFetch = window.fetch.bind(window);
     window.__kizaRawFetch = rawFetch;
 
+    // Wrap auth.js switchAuthMode so switching tabs always returns cleanly to Screen 1
+    if (typeof window.switchAuthMode === "function") {
+        const origSwitch = window.switchAuthMode;
+        window.switchAuthMode = function(mode) {
+            backToAuthMainPane();
+            origSwitch(mode);
+            const btn = document.getElementById('authSubmitBtn');
+            if (btn) btn.innerText = (mode === 'signup') ? "Continue & Send Code" : "Sign In";
+        };
+    }
+
+    // Wrap auth.js performAuth so Create Account verifies real email -> auto-sends OTP -> opens Screen 2
+    if (typeof window.performAuth === "function") {
+        window.__kizaOrigPerformAuth = window.performAuth;
+        window.performAuth = async function() {
+            const errEl = document.getElementById('authError');
+            const submitBtn = document.getElementById('authSubmitBtn');
+            const email = (document.getElementById('authUser')?.value || "").trim().toLowerCase();
+            const pass = (document.getElementById('authPass')?.value || "").trim();
+
+            if (!isValidEmailAddress(email)) {
+                if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Enter a valid email ID (Gmail, Outlook, Yahoo, etc.)."; }
+                return;
+            }
+
+            if (isSignupTabActive() && !window.__kizaOtpSubmitBypass) {
+                const fullName = (document.getElementById('authFullName')?.value || "").trim();
+                const pin = (document.getElementById('authPin')?.value || "").trim();
+
+                if (pass.length < 6) {
+                    if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "Password must be at least 6 characters."; }
+                    return;
+                }
+                if (!fullName) {
+                    if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "Please enter your Full Name."; }
+                    return;
+                }
+                if (!/^\d{4,6}$/.test(pin)) {
+                    if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "Please create a 4 to 6 digit numeric Backup PIN."; }
+                    return;
+                }
+
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.innerText = "Verifying Email..."; }
+                await sendGmailOtpCode(false);
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerText = "Continue & Send Code"; }
+                return;
+            }
+
+            return await window.__kizaOrigPerformAuth();
+        };
+    }
+
+    // Intercept /api/auth and /api/google_auth to attach RAM Page Pass + OTP + Full Name
     window.fetch = async function(input, init) {
         const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
         const isAuthCall = urlStr.includes("/api/auth") && !urlStr.includes("/api/auth/send_otp");
@@ -104,6 +254,7 @@ async function sendGmailOtpCode() {
             try {
                 const payload = JSON.parse(init.body);
                 const errEl = document.getElementById('authError');
+                const otpStatus = document.getElementById('otpScreenStatus');
 
                 if (!window.__kizaPageGateToken) {
                     if (typeof openPreBootTurnstileGate === "function") {
@@ -116,29 +267,28 @@ async function sendGmailOtpCode() {
                 }
 
                 if (isAuthCall) {
-                    const gmailVal = String(payload.username || document.getElementById('authUser')?.value || "").trim().toLowerCase();
-                    if (!isValidGmailAddress(gmailVal)) {
-                        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Only @gmail.com addresses are allowed."; }
+                    const emailVal = String(payload.username || document.getElementById('authUser')?.value || "").trim().toLowerCase();
+                    if (!isValidEmailAddress(emailVal)) {
+                        if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Please enter a valid email address."; }
                         return new Response(
-                            JSON.stringify({ success: false, message: "📧 Only @gmail.com addresses are allowed." }),
+                            JSON.stringify({ success: false, message: "📧 Please enter a valid email address." }),
                             { status: 200, headers: { "Content-Type": "application/json" } }
                         );
                     }
-                    payload.username = gmailVal;
+                    payload.username = emailVal;
                     if (payload.action === "signup") {
                         payload.full_name = (document.getElementById('authFullName')?.value || "").trim();
                         payload.otp_code = (document.getElementById('authOtpInput')?.value || "").trim();
                         if (!/^\d{6}$/.test(payload.otp_code)) {
-                            if (errEl) { errEl.style.color = "var(--danger)"; errEl.innerText = "📧 Enter the 6-digit verification code sent to your Gmail."; }
+                            if (otpStatus) { otpStatus.style.color = "var(--danger)"; otpStatus.innerText = "📧 Enter the 6-digit verification code."; }
                             return new Response(
-                                JSON.stringify({ success: false, message: "📧 Enter the 6-digit verification code sent to your Gmail." }),
+                                JSON.stringify({ success: false, message: "📧 Enter the 6-digit verification code sent to your email." }),
                                 { status: 200, headers: { "Content-Type": "application/json" } }
                             );
                         }
                     }
                 }
 
-                // Attach reusable RAM-only 60-min IP-bound Page Pass token
                 payload.page_gate_token = window.__kizaPageGateToken;
                 init = { ...init, body: JSON.stringify(payload) };
 
@@ -149,6 +299,14 @@ async function sendGmailOtpCode() {
                         window.__kizaPageGateToken = "";
                         if (typeof openPreBootTurnstileGate === "function") {
                             openPreBootTurnstileGate(cloned.message || "Page verification expired — please verify again.");
+                        }
+                    } else if (isAuthCall && payload.action === "signup") {
+                        if (cloned && cloned.success) {
+                            clearInterval(kizaOtpCooldownTimer);
+                            backToAuthMainPane();
+                        } else if (cloned && !cloned.success && otpStatus) {
+                            otpStatus.style.color = "var(--danger)";
+                            otpStatus.innerText = cloned.message || "Verification failed.";
                         }
                     }
                 } catch (e) {}
@@ -169,7 +327,7 @@ let kizaContinuityState = {
     videoMeta: null,
     lastPrompt: "",
     docExt: "",
-    docTheme: "cyber_dark",
+    docTheme: "green",
     docLayout: "infographic",
     docBlueprint: "",
     docRawContent: ""
@@ -214,9 +372,9 @@ function getActiveContinuityPayload() {
 
 const THEME_PALETTES = {
     movie_theater: { bgHex: "0D0205", cardHex: "1A050A", accentHex: "FBBF24", secHex: "DC2626", textHex: "FFFBEB", subHex: "FCA5A5", pdfHero: "linear-gradient(135deg, #450a0a 0%, #1a050a 50%, #78350f 100%)", pdfBar: "linear-gradient(90deg, #7f1d1d 0%, #450a0a 100%)", pdfPageBg: "#0d0205", pdfText: "#fffbeb", pdfCardBg: "#1a050a", pdfAccent: "#fbbf24", pdfSec: "#ef4444", pdfMuted: "#fca5a5" },
-    black: { bgHex: "000000", cardHex: "0A0A0A", accentHex: "00F2FE", secHex: "A855F7", textHex: "FFFFFF", subHex: "94A3B8", pdfHero: "linear-gradient(135deg, #000000 0%, #111111 70%, #1e293b 100%)", pdfBar: "linear-gradient(90deg, #000000 0%, #1e293b 100%)", pdfPageBg: "#090d16", pdfText: "#f8fafc", pdfCardBg: "#111827", pdfAccent: "#38bdf8", pdfSec: "#a855f7", pdfMuted: "#94a3b8" },
-    cyber_dark: { bgHex: "060A17", cardHex: "111827", accentHex: "38BDF8", secHex: "A855F7", textHex: "F8FAFC", subHex: "94A3B8", pdfHero: "linear-gradient(135deg, #090d16 0%, #0f172a 55%, #0284c7 100%)", pdfBar: "linear-gradient(90deg, #0f172a 0%, #0284c7 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#f0f9ff", pdfAccent: "#0284c7", pdfSec: "#4f46e5", pdfMuted: "#64748b" },
-    light: { bgHex: "F8FAFC", cardHex: "FFFFFF", accentHex: "0284C7", secHex: "2563EB", textHex: "0F172A", subHex: "475569", pdfHero: "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", pdfBar: "linear-gradient(90deg, #0284c7 0%, #2563eb 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#f8fafc", pdfAccent: "#0284c7", pdfSec: "#2563eb", pdfMuted: "#64748b" },
+    black: { bgHex: "000000", cardHex: "0A0A0A", accentHex: "10B981", secHex: "34D399", textHex: "FFFFFF", subHex: "94A3B8", pdfHero: "linear-gradient(135deg, #000000 0%, #071d14 70%, #065f46 100%)", pdfBar: "linear-gradient(90deg, #000000 0%, #064e3b 100%)", pdfPageBg: "#04110b", pdfText: "#ecfdf5", pdfCardBg: "#0a2419", pdfAccent: "#34d399", pdfSec: "#10b981", pdfMuted: "#94a3b8" },
+    cyber_dark: { bgHex: "04150E", cardHex: "0A2419", accentHex: "34D399", secHex: "10B981", textHex: "ECFDF5", subHex: "A7F3D0", pdfHero: "linear-gradient(135deg, #04150e 0%, #064e3b 55%, #059669 100%)", pdfBar: "linear-gradient(90deg, #064e3b 0%, #059669 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#ecfdf5", pdfAccent: "#059669", pdfSec: "#047857", pdfMuted: "#64748b" },
+    light: { bgHex: "F3FAF6", cardHex: "FFFFFF", accentHex: "059669", secHex: "10B981", textHex: "0F172A", subHex: "475569", pdfHero: "linear-gradient(135deg, #059669 0%, #10b981 100%)", pdfBar: "linear-gradient(90deg, #059669 0%, #10b981 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#f3faf6", pdfAccent: "#059669", pdfSec: "#10b981", pdfMuted: "#64748b" },
     blue: { bgHex: "071936", cardHex: "0C264E", accentHex: "38BDF8", secHex: "60A5FA", textHex: "FFFFFF", subHex: "93C5FD", pdfHero: "linear-gradient(135deg, #071936 0%, #1d4ed8 100%)", pdfBar: "linear-gradient(90deg, #071936 0%, #1d4ed8 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#eff6ff", pdfAccent: "#1d4ed8", pdfSec: "#0284c7", pdfMuted: "#475569" },
     purple: { bgHex: "130726", cardHex: "210E3D", accentHex: "C084FC", secHex: "F472B6", textHex: "FFFFFF", subHex: "D8B4FE", pdfHero: "linear-gradient(135deg, #2e1065 0%, #7e22ce 100%)", pdfBar: "linear-gradient(90deg, #3b0764 0%, #9333ea 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#faf5ff", pdfAccent: "#7e22ce", pdfSec: "#c026d3", pdfMuted: "#6b21a8" },
     green: { bgHex: "041E16", cardHex: "062E22", accentHex: "10B981", secHex: "34D399", textHex: "FFFFFF", subHex: "A7F3D0", pdfHero: "linear-gradient(135deg, #064e3b 0%, #059669 100%)", pdfBar: "linear-gradient(90deg, #064e3b 0%, #059669 100%)", pdfPageBg: "#ffffff", pdfText: "#0f172a", pdfCardBg: "#ecfdf5", pdfAccent: "#059669", pdfSec: "#0d9488", pdfMuted: "#047857" },
@@ -225,7 +383,7 @@ const THEME_PALETTES = {
 };
 
 // ==========================================================
-// 3. CLEAN HD IMAGE & MULTI-SCENE VIDEO CARDS (MULTI-CHAT SAFE)
+// 3. HD IMAGE CARDS & WALL-CLOCK 30FPS CINEMATIC TRANSITION VIDEO ENGINE
 // ==========================================================
 function downloadMediaUrlHelper(mediaUrl, filename) {
     if (!mediaUrl) return;
@@ -245,20 +403,40 @@ function resolveTargetFeedContainer(targetSessionId = null) {
     return { container: activeLog, isBackground: false };
 }
 
-async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null, isFromHistory = false, targetSessionId = null) {
+function formatCleanMediaCardTitle(displayTitle, rawPrompt, fallbackLabel = "Visual") {
+    let label = String(displayTitle || "").trim();
+    if (!label || /^(shot\s*\d+|on\s+the\s+left|photorealistic|cinematic\s+35mm)/i.test(label)) {
+        const cleaned = String(rawPrompt || "")
+            .replace(/^shot\s*\d+\s*:\s*/i, '')
+            .replace(/^(?:photorealistic|hyper-realistic|cinematic|ultra-detailed|high-resolution)[\s,]+/i, '')
+            .trim();
+        label = cleaned || fallbackLabel;
+    }
+    label = label.replace(/\s+/g, ' ').trim();
+    if (label.length > 78) {
+        const cut = label.slice(0, 78);
+        const lastSp = cut.lastIndexOf(' ');
+        label = (lastSp > 40 ? cut.slice(0, lastSp) : cut).replace(/[.,;:-]+$/, '') + "...";
+    }
+    return label;
+}
+
+async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = null, editSourceBase64 = null, isFromHistory = false, targetSessionId = null, displayTitle = null) {
     const cleanPrompt = String(promptStr || "").trim();
     if (!cleanPrompt && !serverImageBase64) return;
     const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
     if (!logBox) return;
 
+    const cardTitle = formatCleanMediaCardTitle(displayTitle, cleanPrompt, "HD Picture");
+    const regenTopic = String(displayTitle || cleanPrompt).slice(0, 180);
     const cardId = "kiza_img_" + Date.now() + "_" + Math.floor(Math.random() * 999);
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ Image</span>
-                <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
+                <span style="font-size:10px; font-weight:800; color:var(--accent-primary); background:var(--chip-bg); padding:3px 9px; border-radius:6px;">🖼️ HD Image</span>
+                <div style="font-size:13px; font-weight:700; margin-top:4px; color:var(--text-main);">${escapeHtml(cardTitle)}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
         </div>
@@ -274,23 +452,23 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
 
     if (!serverImageBase64) {
         bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Image workers are busy right now. Tap <b>🔄 Retry</b>.</div>`;
-        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a picture of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
+        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a picture of ' + regenTopic)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
 
     bodyEl.innerHTML = "";
     const img = document.createElement('img');
     img.src = serverImageBase64;
-    img.alt = cleanPrompt;
-    img.style.cssText = "max-width:100%; max-height:480px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
+    img.alt = cardTitle;
+    img.style.cssText = "max-width:100%; max-height:500px; border-radius:10px; display:block; margin:0 auto; box-shadow:0 10px 26px rgba(0,0,0,0.28);";
     bodyEl.appendChild(img);
 
     const saveSnap = () => {
-        kizaContinuityState = { ...kizaContinuityState, type: "image", title: cleanPrompt.slice(0, 48), imageBase64: serverImageBase64, lastPrompt: cleanPrompt };
+        kizaContinuityState = { ...kizaContinuityState, type: "image", title: cardTitle, imageBase64: serverImageBase64, lastPrompt: cleanPrompt };
     };
     if (!isBackground) saveSnap();
 
-    const safeName = `KIZA_Image_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Art'}.png`;
+    const safeName = `KIZA_Image_${cardTitle.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 26) || 'Art'}.png`;
     actEl.innerHTML = `
         <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit</button>
         <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
@@ -299,36 +477,167 @@ async function generateAndRenderFreeImageCard(promptStr, serverImageBase64 = nul
     `;
     card.querySelector(`#${cardId}_edit`).onclick = () => { saveSnap(); prefillInput("Edit this image: "); };
     card.querySelector(`#${cardId}_clone`).onclick = () => { saveSnap(); prefillInput("Copy this image's exact style and format for "); };
-    card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${cleanPrompt}`; submitCommand(); };
+    card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a picture of ${regenTopic}`; submitCommand(); };
     card.querySelector(`#${cardId}_dl`).onclick = () => downloadMediaUrlHelper(serverImageBase64, safeName);
     if (!isFromHistory && !isBackground && typeof playTacticalSFX === "function") playTacticalSFX("complete");
     if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
-async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
+async function synthesizeCinematicWebmFromFrames(frameDataUrls, onProgress = null) {
     const imgs = await Promise.all(frameDataUrls.map(src => new Promise((res) => {
         const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src;
     }))).then(arr => arr.filter(Boolean));
     if (!imgs.length) return null;
 
-    const W = 1024, H = 576, fps = 24, secPerShot = 2.4, fadeSec = 0.5;
-    const totalFrames = Math.round(imgs.length * secPerShot * fps);
+    const W = 1024, H = 576, fps = 30;
+    const secPerShot = imgs.length === 1 ? 3.5 : 2.6;
+    const transSec = 0.55;
+    const totalDurationSec = imgs.length * secPerShot;
+
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
-    const drawShot = (img, progress, alpha = 1, panDir = 1) => {
+    const easeInOut = (x) => {
+        const t = Math.max(0, Math.min(1, x));
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    };
+
+    const particles = Array.from({ length: 28 }, (_, i) => ({
+        x: ((i * 137.5) % W),
+        y: ((i * 89.3) % H),
+        vx: (i % 2 === 0 ? 1 : -1) * (14 + (i % 5) * 6),
+        vy: -(12 + (i % 4) * 7),
+        r: 1.3 + (i % 3) * 0.9,
+        alpha: 0.22 + (i % 4) * 0.1,
+        warm: i % 3 !== 0
+    }));
+
+    const drawCoverShot = (img, progress, shotIdx, offsetX = 0, offsetY = 0, extraZoom = 1, alpha = 1) => {
+        const ep = easeInOut(progress);
+        let zoom = 1.04 + ep * 0.11;
+        let panX = (ep - 0.5) * 42 * (shotIdx % 2 === 0 ? 1 : -1);
+        let panY = (ep - 0.5) * 16 * (shotIdx % 2 === 0 ? -1 : 1);
+
+        if (shotIdx === 1) {
+            zoom = 1.15 - ep * 0.10;
+            panX = (0.5 - ep) * 46;
+        } else if (shotIdx === 2) {
+            zoom = 1.03 + ep * 0.14;
+            const shake = progress < 0.22 ? (1 - progress / 0.22) * 5.5 : 0;
+            panX += Math.sin(progress * 90) * shake;
+            panY += Math.cos(progress * 75) * shake * 0.6;
+        } else if (shotIdx === 3) {
+            zoom = 1.14 - ep * 0.09;
+            panY = (ep - 0.5) * 18;
+        }
+
+        const iw = img.naturalWidth || W, ih = img.naturalHeight || H;
+        const scale = Math.max(W / iw, H / ih) * zoom * extraZoom;
+        const dw = iw * scale, dh = ih * scale;
         ctx.save();
-        ctx.globalAlpha = alpha;
-        const zoom = 1.02 + progress * 0.14;
-        const baseScale = Math.max(W / (img.naturalWidth || W), H / (img.naturalHeight || H)) * zoom;
-        const dw = (img.naturalWidth || W) * baseScale, dh = (img.naturalHeight || H) * baseScale;
-        const shiftX = (progress - 0.5) * 34 * panDir;
-        const shiftY = (progress - 0.5) * 14 * (-panDir);
-        ctx.drawImage(img, (W - dw) / 2 + shiftX, (H - dh) / 2 + shiftY, dw, dh);
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.drawImage(img, (W - dw) / 2 + panX + offsetX, (H - dh) / 2 + panY + offsetY, dw, dh);
         ctx.restore();
+    };
+
+    const drawCinemaOverlays = (elapsedSec) => {
+        ctx.save();
+        for (const p of particles) {
+            const px = ((p.x + p.vx * elapsedSec) % W + W) % W;
+            const py = ((p.y + p.vy * elapsedSec) % H + H) % H;
+            ctx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(elapsedSec * 4 + p.x));
+            ctx.fillStyle = p.warm ? "#fde68a" : "#6ee7b7";
+            ctx.beginPath();
+            ctx.arc(px, py, p.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, W * 0.65);
+        vig.addColorStop(0, "rgba(0,0,0,0)");
+        vig.addColorStop(1, "rgba(2,14,9,0.44)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+    };
+
+    const renderFrameAt = (elapsedSec) => {
+        const clampedT = Math.max(0, Math.min(totalDurationSec - 0.001, elapsedSec));
+        const shotIdx = Math.min(imgs.length - 1, Math.floor(clampedT / secPerShot));
+        const localT = clampedT - shotIdx * secPerShot;
+        const prog = Math.min(1, localT / secPerShot);
+
+        ctx.fillStyle = "#04110b";
+        ctx.fillRect(0, 0, W, H);
+
+        const inTransition = (shotIdx < imgs.length - 1) && (localT >= secPerShot - transSec);
+        if (!inTransition) {
+            drawCoverShot(imgs[shotIdx], prog, shotIdx);
+        } else {
+            const rawU = (localT - (secPerShot - transSec)) / transSec;
+            const u = easeInOut(rawU);
+            const nextIdx = shotIdx + 1;
+            const mode = shotIdx % 3;
+
+            if (mode === 0) {
+                // Transition 1: Whip-Pan Directional Slide + Glowing Speed Seam
+                drawCoverShot(imgs[shotIdx], prog, shotIdx, -u * W, 0, 1 + u * 0.05, 1);
+                drawCoverShot(imgs[nextIdx], 0, nextIdx, (1 - u) * W, 0, 1.05 - u * 0.05, 1);
+                const seamX = W * (1 - u);
+                const streak = ctx.createLinearGradient(seamX - 65, 0, seamX + 65, 0);
+                streak.addColorStop(0, "rgba(16,185,129,0)");
+                streak.addColorStop(0.5, `rgba(209,250,229,${0.55 * Math.sin(rawU * Math.PI)})`);
+                streak.addColorStop(1, "rgba(16,185,129,0)");
+                ctx.fillStyle = streak;
+                ctx.fillRect(seamX - 65, 0, 130, H);
+            } else if (mode === 1) {
+                // Transition 2: Zoom-Burst Impact Flash
+                if (rawU < 0.5) {
+                    drawCoverShot(imgs[shotIdx], prog, shotIdx, 0, 0, 1 + easeInOut(rawU * 2) * 0.22, 1);
+                } else {
+                    drawCoverShot(imgs[nextIdx], 0, nextIdx, 0, 0, 1.22 - easeInOut((rawU - 0.5) * 2) * 0.22, 1);
+                }
+                ctx.fillStyle = `rgba(236, 253, 245, ${Math.sin(rawU * Math.PI) * 0.72})`;
+                ctx.fillRect(0, 0, W, H);
+            } else {
+                // Transition 3: Diagonal Cinematic Light-Edge Wipe
+                drawCoverShot(imgs[shotIdx], prog, shotIdx);
+                const cutX = (W + 220) * u - 110;
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(cutX + 110, 0);
+                ctx.lineTo(cutX - 110, H);
+                ctx.lineTo(0, H);
+                ctx.closePath();
+                ctx.clip();
+                drawCoverShot(imgs[nextIdx], 0, nextIdx);
+                ctx.restore();
+
+                ctx.save();
+                ctx.strokeStyle = `rgba(52, 211, 153, ${0.85 * Math.sin(rawU * Math.PI)})`;
+                ctx.lineWidth = 6;
+                ctx.shadowColor = "#10b981";
+                ctx.shadowBlur = 18;
+                ctx.beginPath();
+                ctx.moveTo(cutX + 110, 0);
+                ctx.lineTo(cutX - 110, H);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        drawCinemaOverlays(clampedT);
+
+        if (clampedT < 0.35) {
+            ctx.fillStyle = `rgba(4,17,11,${1 - clampedT / 0.35})`;
+            ctx.fillRect(0, 0, W, H);
+        } else if (clampedT > totalDurationSec - 0.35) {
+            ctx.fillStyle = `rgba(4,17,11,${(clampedT - (totalDurationSec - 0.35)) / 0.35})`;
+            ctx.fillRect(0, 0, W, H);
+        }
     };
 
     if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return null;
@@ -337,53 +646,83 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls) {
     else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8")) mime = "video/webm;codecs=vp8";
 
     try {
+        renderFrameAt(0);
         const stream = canvas.captureStream(fps);
-        const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
+        const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4200000 });
         const chunks = [];
         recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-        const donePromise = new Promise(res => {
-            recorder.onstop = () => res(chunks.length ? URL.createObjectURL(new Blob(chunks, { type: "video/webm" })) : null);
-        });
-        recorder.start();
 
-        for (let f = 0; f < totalFrames; f++) {
-            const t = f / fps;
-            const shotIdx = Math.min(imgs.length - 1, Math.floor(t / secPerShot));
-            const localT = t - shotIdx * secPerShot;
-            const prog = Math.min(1, localT / secPerShot);
-            ctx.fillStyle = "#040814"; ctx.fillRect(0, 0, W, H);
-            drawShot(imgs[shotIdx], prog, 1, shotIdx % 2 === 0 ? 1 : -1);
-            if (shotIdx < imgs.length - 1 && localT > (secPerShot - fadeSec)) {
-                const blend = (localT - (secPerShot - fadeSec)) / fadeSec;
-                drawShot(imgs[shotIdx + 1], 0, Math.min(1, Math.max(0, blend)), (shotIdx + 1) % 2 === 0 ? 1 : -1);
-            }
-            await new Promise(r => setTimeout(r, Math.round(1000 / fps)));
-        }
-        recorder.stop();
-        return await donePromise;
+        return await new Promise((resolveDone) => {
+            let stopped = false, rafId = null, guardTimer = null, lastPct = -1;
+
+            const finishRecording = () => {
+                if (stopped) return;
+                stopped = true;
+                if (rafId) cancelAnimationFrame(rafId);
+                if (guardTimer) clearInterval(guardTimer);
+                try { if (recorder.state !== "inactive") recorder.stop(); } catch (e) { resolveDone(null); }
+            };
+
+            recorder.onstop = () => {
+                stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+                resolveDone(chunks.length ? URL.createObjectURL(new Blob(chunks, { type: "video/webm" })) : null);
+            };
+            recorder.onerror = () => {
+                stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+                resolveDone(null);
+            };
+
+            recorder.start(250);
+            const startMs = performance.now();
+
+            const tick = () => {
+                if (stopped) return;
+                const elapsedSec = (performance.now() - startMs) / 1000;
+                renderFrameAt(elapsedSec);
+                if (typeof onProgress === "function") {
+                    const pct = Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100));
+                    if (pct !== lastPct) { lastPct = pct; onProgress(pct); }
+                }
+                if (elapsedSec >= totalDurationSec) { finishRecording(); return; }
+                rafId = requestAnimationFrame(tick);
+            };
+
+            guardTimer = setInterval(() => {
+                const elapsedSec = (performance.now() - startMs) / 1000;
+                renderFrameAt(elapsedSec);
+                if (elapsedSec >= totalDurationSec) finishRecording();
+            }, 120);
+
+            rafId = requestAnimationFrame(tick);
+        });
     } catch (e) {
         return null;
     }
 }
 
-async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isFromHistory = false, targetSessionId = null) {
+async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isFromHistory = false, targetSessionId = null, displayTitle = null) {
     const cleanPrompt = String(promptStr || "").trim();
     const { container: logBox, isBackground } = resolveTargetFeedContainer(targetSessionId);
     if (!logBox) return;
 
+    const cardTitle = formatCleanMediaCardTitle(displayTitle, cleanPrompt, "HD Video");
+    const regenTopic = String(displayTitle || cleanPrompt).slice(0, 180);
     const cardId = "kiza_vid_" + Date.now() + "_" + Math.floor(Math.random() * 999);
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-secondary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
     card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <div>
-                <span style="font-size:10px; font-weight:800; color:#fff; background:linear-gradient(135deg,#4f46e5,#0284c7); padding:3px 9px; border-radius:6px;">🎬 Video</span>
-                <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${escapeHtml(cleanPrompt.slice(0, 150))}</div>
+                <span style="font-size:10px; font-weight:800; color:#fff; background:linear-gradient(135deg,#047857,#10b981); padding:3px 9px; border-radius:6px;">🎬 HD Video</span>
+                <div style="font-size:13px; font-weight:700; margin-top:4px; color:var(--text-main);">${escapeHtml(cardTitle)}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="${cardId}_actions"></div>
         </div>
-        <div id="${cardId}_body" style="min-height:190px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; align-items:center; justify-content:center; padding:14px; text-align:center; font-size:12px; color:var(--text-muted);">
-            🎥 Rendering HD video clip...
+        <div id="${cardId}_body" style="min-height:190px; border-radius:10px; background:var(--bg-main); border:1px solid var(--card-border); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; text-align:center; font-size:12px; color:var(--text-muted);">
+            <div id="${cardId}_status">🎥 Rendering HD scenes &amp; cinematic transitions...</div>
+            <div style="width:100%; max-width:260px; height:6px; background:rgba(167,243,208,0.2); border-radius:999px; overflow:hidden;">
+                <div id="${cardId}_bar" style="width:8%; height:100%; background:linear-gradient(90deg,#059669,#34d399); transition:width 0.15s linear;"></div>
+            </div>
         </div>
     `;
     logBox.appendChild(card);
@@ -391,17 +730,22 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
 
     const bodyEl = card.querySelector(`#${cardId}_body`);
     const actEl = card.querySelector(`#${cardId}_actions`);
+    const statusEl = card.querySelector(`#${cardId}_status`);
+    const barEl = card.querySelector(`#${cardId}_bar`);
 
     if (!Array.isArray(framesArray) || !framesArray.length) {
         bodyEl.innerHTML = `<div style="color:var(--warning); line-height:1.5;">⚠️ Video workers are busy right now. Tap <b>🔄 Retry</b>.</div>`;
-        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a video of ' + cleanPrompt)}; submitCommand();">🔄 Retry</button>`;
+        actEl.innerHTML = `<button type="button" class="chip-btn" style="width:auto; padding:5px 11px; font-size:11px;" onclick="document.getElementById('textInput').value=${JSON.stringify('Generate a video of ' + regenTopic)}; submitCommand();">🔄 Retry</button>`;
         return;
     }
 
-    const blobUrl = await synthesizeCinematicWebmFromFrames(framesArray);
+    const blobUrl = await synthesizeCinematicWebmFromFrames(framesArray, (pct) => {
+        if (statusEl) statusEl.innerText = `🎬 Encoding 30fps transitions & motion... ${pct}%`;
+        if (barEl) barEl.style.width = `${Math.max(8, pct)}%`;
+    });
     const firstFrame = framesArray[0];
     const saveVidSnap = () => {
-        kizaContinuityState = { ...kizaContinuityState, type: "video", title: cleanPrompt.slice(0, 48), imageBase64: firstFrame, videoMeta: { duration: Math.round(framesArray.length * 2.4), width: 1024, height: 576 }, lastPrompt: cleanPrompt };
+        kizaContinuityState = { ...kizaContinuityState, type: "video", title: cardTitle, imageBase64: firstFrame, videoMeta: { duration: Math.round(framesArray.length * 2.6), width: 1024, height: 576 }, lastPrompt: cleanPrompt };
     };
     if (!isBackground) saveVidSnap();
 
@@ -409,10 +753,10 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
         bodyEl.innerHTML = "";
         const vid = document.createElement('video');
         vid.src = blobUrl; vid.controls = true; vid.loop = true; vid.autoplay = !isFromHistory; vid.muted = true; vid.playsInline = true;
-        vid.style.cssText = "width:100%; max-height:440px; border-radius:10px; background:#000; display:block;";
+        vid.style.cssText = "width:100%; max-height:460px; border-radius:10px; background:#000; display:block;";
         bodyEl.appendChild(vid);
 
-        const safeName = `KIZA_Video_${cleanPrompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 22) || 'Clip'}.webm`;
+        const safeName = `KIZA_Video_${cardTitle.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 24) || 'Clip'}.webm`;
         actEl.innerHTML = `
             <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px; border-color:var(--accent-primary); color:var(--accent-primary);" id="${cardId}_edit">✏️ Edit Video</button>
             <button type="button" class="chip-btn" style="width:auto; padding:5px 10px; font-size:11px;" id="${cardId}_clone">📋 Copy Style</button>
@@ -421,7 +765,7 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
         `;
         card.querySelector(`#${cardId}_edit`).onclick = () => { saveVidSnap(); prefillInput("Edit this video: "); };
         card.querySelector(`#${cardId}_clone`).onclick = () => { saveVidSnap(); prefillInput("Copy this video's style to generate a video of "); };
-        card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a video of ${cleanPrompt}`; submitCommand(); };
+        card.querySelector(`#${cardId}_regen`).onclick = () => { document.getElementById('textInput').value = `Generate a video of ${regenTopic}`; submitCommand(); };
         card.querySelector(`#${cardId}_dl`).onclick = () => downloadMediaUrlHelper(blobUrl, safeName);
     } else {
         bodyEl.innerHTML = `<img src="${firstFrame}" style="max-width:100%; max-height:380px; border-radius:10px; margin:0 auto;">`;
@@ -431,6 +775,7 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
     if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
+// === END OF PART 2 OF 8 (studio.js TOP HALF) — PASTE PART 3 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 4. DOCUMENT SANITIZER, TOPIC PARSER & MULTI-FILE ATTACHMENTS
 // ==========================================================
@@ -446,7 +791,7 @@ function sanitizePdfText(rawStr) {
 }
 
 function extractClientTopicAndStyle(rawStr) {
-    let s = (rawStr || "").trim(), low = s.toLowerCase(), styleTheme = "cyber_dark", layoutFormat = "infographic";
+    let s = (rawStr || "").trim(), low = s.toLowerCase(), styleTheme = "green", layoutFormat = "infographic";
     if (/\b(movie\s*theat(?:er|re)|cinema|imax|stage\s*production|movie\s*theme|film\s*theme|velvet)\b/i.test(low)) {
         styleTheme = "movie_theater"; layoutFormat = "movie_theater";
     } else {
@@ -717,10 +1062,10 @@ function convertHandwrittenPhotoToCleanPDF() {
 // ==========================================================
 // 5. WIKIMEDIA + THEME-MATCHED CONCEPT FIGURES
 // ==========================================================
-function generateCustomHighResArtworkDataUrl(queryStr, themeKey = "cyber_dark", idxHint = 0) {
+function generateCustomHighResArtworkDataUrl(queryStr, themeKey = "green", idxHint = 0) {
     const cleanLabel = sanitizePdfText(queryStr || "Visual Diagram").replace(/[^a-zA-Z0-9\s,&:.-]/g, '').trim();
     const shortTitle = (cleanLabel.length > 52 ? cleanLabel.slice(0, 49) + "..." : cleanLabel).toUpperCase();
-    const qLow = cleanLabel.toLowerCase(), pal = THEME_PALETTES[themeKey] || THEME_PALETTES.cyber_dark;
+    const qLow = cleanLabel.toLowerCase(), pal = THEME_PALETTES[themeKey] || THEME_PALETTES.green;
     const isDark = (themeKey === "black" || themeKey === "movie_theater");
     const bg1 = pal.pdfCardBg, bg2 = isDark ? pal.pdfPageBg : "#ffffff", p = pal.pdfAccent, s = pal.pdfSec;
     const gridCol = isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.06)";
@@ -792,13 +1137,13 @@ function downloadHtmlAsPdfDirect(htmlMarkup, filename) {
     });
 }
 
-function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic") {
+function buildDecorativeReportHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "green", layoutFormat = "infographic") {
     const titleOverride = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im);
     const parsedTopic = extractClientTopicAndStyle(topicTitle);
     const cleanTopic = sanitizePdfText(titleOverride ? titleOverride[1].trim() : parsedTopic.cleanTopic).toUpperCase();
     const isMovieMode = (styleTheme === "movie_theater" || layoutFormat === "movie_theater");
     const activeTheme = isMovieMode ? "movie_theater" : (THEME_PALETTES[styleTheme] ? styleTheme : parsedTopic.styleTheme);
-    const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.cyber_dark;
+    const pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.green;
     const isDarkDoc = (activeTheme === "black" || activeTheme === "movie_theater");
 
     const rawLines = stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|\[GENERATING_PDF:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').replace(/\*\*/g, '').split('\n');
@@ -893,13 +1238,13 @@ function buildWordDocumentHTML(topicTitle, rawContent) {
     const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
     const author = cleanDisplayNameOnly(currentUser);
     const bodyHtml = docData.blocks.map(b => {
-        if (b.type === 'heading') return `<h2 style="color:#1e3a8a; border-bottom:1.5px solid #cbd5e1; padding-bottom:4px; margin-top:16px; font-size:15px;">${escapeHtml(b.text)}</h2>`;
+        if (b.type === 'heading') return `<h2 style="color:#065f46; border-bottom:1.5px solid #cbd5e1; padding-bottom:4px; margin-top:16px; font-size:15px;">${escapeHtml(b.text)}</h2>`;
         if (b.type === 'bullet') return `<div style="margin:4px 0 4px 16px;">• ${escapeHtml(b.text)}</div>`;
-        if (b.type === 'callout') return `<div style="background:#eff6ff; border-left:4px solid #2563eb; padding:9px 13px; margin:10px 0; font-size:12.5px;"><b>Key Note:</b> ${escapeHtml(b.text)}</div>`;
-        if (b.type === 'table') return `<table style="width:100%; border-collapse:collapse; margin:12px 0; font-size:12px; border:1px solid #cbd5e1;"><thead><tr style="background:#1e3a8a; color:#fff;">${b.headers.map(h => `<th style="padding:7px 10px; text-align:left;">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r,i) => `<tr style="background:${i%2===0 ? '#fff' : '#f8fafc'};">${b.headers.map((_,ci) => `<td style="padding:7px 10px; border:1px solid #cbd5e1;">${escapeHtml(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        if (b.type === 'callout') return `<div style="background:#ecfdf5; border-left:4px solid #059669; padding:9px 13px; margin:10px 0; font-size:12.5px;"><b>Key Note:</b> ${escapeHtml(b.text)}</div>`;
+        if (b.type === 'table') return `<table style="width:100%; border-collapse:collapse; margin:12px 0; font-size:12px; border:1px solid #cbd5e1;"><thead><tr style="background:#065f46; color:#fff;">${b.headers.map(h => `<th style="padding:7px 10px; text-align:left;">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r,i) => `<tr style="background:${i%2===0 ? '#fff' : '#f8fafc'};">${b.headers.map((_,ci) => `<td style="padding:7px 10px; border:1px solid #cbd5e1;">${escapeHtml(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         return `<p style="margin:8px 0; line-height:1.65;">${escapeHtml(b.text)}</p>`;
     }).join('');
-    return `<div style="background:#fff; color:#0f172a; padding:26px 32px; font-family:'Calibri','Inter',sans-serif; border-radius:8px;"><div style="border-bottom:2px solid #1e3a8a; padding-bottom:10px; margin-bottom:16px;"><div style="font-size:10px; font-weight:800; color:#1e3a8a;">WORD DOCUMENT (.DOCX)</div><h1 style="margin:5px 0 2px 0; font-size:21px;">${escapeHtml(docData.title)}</h1>${docData.subtitle ? `<div style="font-size:12px; color:#475569;">${escapeHtml(docData.subtitle)}</div>` : ''}<div style="font-size:11px; color:#64748b;">Prepared by ${escapeHtml(author)} • ${today}</div></div><div style="font-size:12.5px;">${bodyHtml}</div></div>`;
+    return `<div style="background:#fff; color:#0f172a; padding:26px 32px; font-family:'Calibri','Inter',sans-serif; border-radius:8px;"><div style="border-bottom:2px solid #065f46; padding-bottom:10px; margin-bottom:16px;"><div style="font-size:10px; font-weight:800; color:#059669;">WORD DOCUMENT (.DOCX)</div><h1 style="margin:5px 0 2px 0; font-size:21px;">${escapeHtml(docData.title)}</h1>${docData.subtitle ? `<div style="font-size:12px; color:#475569;">${escapeHtml(docData.subtitle)}</div>` : ''}<div style="font-size:11px; color:#64748b;">Prepared by ${escapeHtml(author)} • ${today}</div></div><div style="font-size:12.5px;">${bodyHtml}</div></div>`;
 }
 
 async function compileAndDownloadNativeDOCX(topicTitle, rawContent) {
@@ -912,15 +1257,15 @@ async function compileAndDownloadNativeDOCX(topicTitle, rawContent) {
     }
     const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, Footer, PageNumber } = window.docx;
     const children = [
-        new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: docData.title, bold: true, color: "1E3A8A", size: 42 })], spacing: { after: 100 } }),
+        new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: docData.title, bold: true, color: "065F46", size: 42 })], spacing: { after: 100 } }),
         new Paragraph({ children: [new TextRun({ text: `Prepared by ${author} • ${today}`, color: "64748B", size: 20 })], spacing: { after: 240 } })
     ];
     docData.blocks.forEach(b => {
-        if (b.type === 'heading') children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: b.text, bold: true, color: "1E3A8A", size: 28 })], spacing: { before: 220, after: 100 } }));
+        if (b.type === 'heading') children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: b.text, bold: true, color: "065F46", size: 28 })], spacing: { before: 220, after: 100 } }));
         else if (b.type === 'bullet') children.push(new Paragraph({ text: b.text, bullet: { level: 0 }, spacing: { after: 70 } }));
-        else if (b.type === 'callout') children.push(new Paragraph({ shading: { type: ShadingType.CLEAR, fill: "EFF6FF" }, children: [new TextRun({ text: "Key Note: ", bold: true, color: "1D4ED8" }), new TextRun({ text: b.text, color: "0F172A" })], spacing: { before: 100, after: 120 } }));
+        else if (b.type === 'callout') children.push(new Paragraph({ shading: { type: ShadingType.CLEAR, fill: "ECFDF5" }, children: [new TextRun({ text: "Key Note: ", bold: true, color: "059669" }), new TextRun({ text: b.text, color: "0F172A" })], spacing: { before: 100, after: 120 } }));
         else if (b.type === 'table' && b.headers.length) {
-            const hr = new TableRow({ tableHeader: true, children: b.headers.map(h => new TableCell({ shading: { type: ShadingType.CLEAR, fill: "1E3A8A" }, children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, color: "FFFFFF", size: 20 })] })] })) });
+            const hr = new TableRow({ tableHeader: true, children: b.headers.map(h => new TableCell({ shading: { type: ShadingType.CLEAR, fill: "065F46" }, children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, color: "FFFFFF", size: 20 })] })] })) });
             const drs = b.rows.map((r, ri) => new TableRow({ children: b.headers.map((_, ci) => new TableCell({ shading: ri % 2 === 1 ? { type: ShadingType.CLEAR, fill: "F8FAFC" } : undefined, children: [new Paragraph({ children: [new TextRun({ text: String(r[ci] || ""), size: 20 })] })] })) }));
             children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [hr, ...drs] }));
             children.push(new Paragraph({ text: "", spacing: { after: 120 } }));
@@ -1019,10 +1364,10 @@ function parseSlideBlocksFromContent(rawContent) {
     return slides;
 }
 
-function buildPPTXSlidePreviewHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark") {
+function buildPPTXSlidePreviewHTML(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "green") {
     const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im), sm = stripSlashesFromText(rawContent).match(/^SUBTITLE\s*:\s*([^\n]+)/im);
     const parsed = extractClientTopicAndStyle(topicTitle), cleanTopic = sanitizePdfText(tm ? tm[1].trim() : parsed.cleanTopic).toUpperCase();
-    const activeTheme = THEME_PALETTES[styleTheme] ? styleTheme : parsed.styleTheme, pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.cyber_dark;
+    const activeTheme = THEME_PALETTES[styleTheme] ? styleTheme : parsed.styleTheme, pal = THEME_PALETTES[activeTheme] || THEME_PALETTES.green;
     const slides = parseSlideBlocksFromContent(rawContent);
     const cards = slides.map(s => {
         const asset = s.imageQuery ? getVisualAssetSync(s.imageQuery, activeTheme, s.idx) : null;
@@ -1032,10 +1377,10 @@ function buildPPTXSlidePreviewHTML(topicTitle, rawContent, embeddedImgBase64 = n
     return `<div style="padding:8px;"><div class="ppt-slide-preview" style="background:#${pal.bgHex}; color:#${pal.textHex}; border:2px solid #${pal.accentHex};"><div style="font-size:10px; color:#${pal.accentHex}; font-family:monospace;">COVER SLIDE</div><div style="font-size:22px; font-weight:800; margin:8px 0 4px 0;">${escapeHtml(cleanTopic)}</div>${sm ? `<div style="font-size:12.5px; color:#${pal.subHex};">${escapeHtml(sanitizePdfText(sm[1].trim()))}</div>` : ''}</div>${cards}</div>`;
 }
 
-function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark") {
+function compileAndDownloadPPTX(topicTitle, rawContent, embeddedImgBase64 = null, styleTheme = "green") {
     const tm = stripSlashesFromText(rawContent).match(/^TITLE\s*:\s*([^\n]+)/im), sm = stripSlashesFromText(rawContent).match(/^SUBTITLE\s*:\s*([^\n]+)/im);
     const parsed = extractClientTopicAndStyle(topicTitle), cleanTopic = sanitizePdfText(tm ? tm[1].trim() : parsed.cleanTopic).toUpperCase();
-    const pal = THEME_PALETTES[THEME_PALETTES[styleTheme] ? styleTheme : parsed.styleTheme] || THEME_PALETTES.cyber_dark;
+    const pal = THEME_PALETTES[THEME_PALETTES[styleTheme] ? styleTheme : parsed.styleTheme] || THEME_PALETTES.green;
     if (typeof PptxGenJS === "undefined") { triggerTextDownload(`KIZA_Deck_${Date.now()}.txt`, rawContent); return; }
     try {
         const pptx = new PptxGenJS(); pptx.layout = "LAYOUT_16x9"; pptx.author = cleanDisplayNameOnly(currentUser); pptx.title = cleanTopic;
@@ -1066,7 +1411,7 @@ function buildInlineFilePreviewMarkup(item, scopeId) {
     if (ext === "docx" || ext === "doc") return buildWordDocumentHTML(topic, rawContent);
     if (ext === "pptx" || ext === "ppt") return buildPPTXSlidePreviewHTML(topic, rawContent, embeddedImgBase64, styleTheme);
     if (ext === "pdf") return buildDecorativeReportHTML(topic, rawContent, embeddedImgBase64, styleTheme, layoutFormat || "infographic").html;
-    return `<pre style="background:#0f172a; color:#f8fafc; padding:16px; border-radius:10px; font-family:monospace; font-size:12px; overflow-x:auto;">${escapeHtml(sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()))}</pre>`;
+    return `<pre style="background:#04110b; color:#ecfdf5; padding:16px; border-radius:10px; font-family:monospace; font-size:12px; overflow-x:auto;">${escapeHtml(sanitizePdfText(stripSlashesFromText(rawContent).replace(/\[GENERATE_FILE:[^\]]+\]|AI_INTRO:[^\n]*/gi, '').trim()))}</pre>`;
 }
 
 async function downloadFileCardByIndex(idx) {
@@ -1128,12 +1473,12 @@ function toggleInlineFilePreview(cardId, idx) {
     }
 }
 
-async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null) {
+async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "green", layoutFormat = "infographic", targetSessionId = null) {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
     if (cleanExt === "doc") cleanExt = "docx";
     if (cleanExt === "xls") cleanExt = "xlsx";
     const parsed = extractClientTopicAndStyle(topic);
-    const finalTheme = (styleTheme && styleTheme !== "cyber_dark") ? styleTheme : parsed.styleTheme;
+    const finalTheme = (styleTheme && styleTheme !== "green") ? styleTheme : parsed.styleTheme;
     const finalLayout = (finalTheme === "movie_theater" || layoutFormat === "movie_theater") ? "movie_theater" : (layoutFormat || parsed.layoutFormat || "infographic");
     if (cleanExt === "pdf" || cleanExt === "pptx") await preloadAllQueryImagesInContent(rawContent);
 
@@ -1147,7 +1492,7 @@ async function prepareAndPreviewUniversalFile(ext, topic, rawContent, embeddedIm
     }
 }
 
-function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "cyber_dark", layoutFormat = "infographic", targetSessionId = null, autoExpand = false) {
+function renderInChatVisualFileCard(ext, topic, rawContent, embeddedImgBase64 = null, styleTheme = "green", layoutFormat = "infographic", targetSessionId = null, autoExpand = false) {
     let cleanExt = (ext || "pdf").toLowerCase().trim();
     if (cleanExt === "doc") cleanExt = "docx";
     if (cleanExt === "xls") cleanExt = "xlsx";
@@ -1230,7 +1575,7 @@ function extractAndRenderChartBlocks(rawText, targetSessionId = null) {
             card.className = "chart-widget-card";
             card.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:10px; flex-wrap:wrap;"><span style="font-size:12.5px; font-weight:800; color:var(--accent-primary);">📊 ${escapeHtml(cfg.title || 'Chart')}</span><div style="display:flex; gap:5px;"><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','bar')">📊 Bar</button><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','line')">📈 Line</button><button type="button" class="chip-btn" style="width:auto; padding:2px 9px; font-size:10px;" onclick="switchChartWidgetType('${id}','pie')">🥧 Pie</button></div></div><div style="height:240px;"><canvas id="${id}"></canvas></div>`;
             logBox.appendChild(card);
-            const pal = ['#0284c7','#4f46e5','#10b981','#f59e0b','#ec4899','#8b5cf6'];
+            const pal = ['#059669','#10b981','#0284c7','#f59e0b','#ec4899','#8b5cf6'];
             const cvs = card.querySelector(`#${id}`);
             if (cvs) {
                 activeChartInstances[id] = { instance: new Chart(cvs.getContext('2d'), { type: (cfg.type || 'bar').toLowerCase(), data: { labels: cfg.labels, datasets: [{ label: cfg.datasetLabel || 'Value', data: cfg.values, backgroundColor: cfg.labels.map((_,i) => pal[i%pal.length]+'CC'), borderColor: cfg.labels.map((_,i) => pal[i%pal.length]), borderWidth: 2 }] }, options: { responsive: true, maintainAspectRatio: false } }), config: cfg, palette: pal };
@@ -1266,7 +1611,7 @@ function extractAndRenderCodeBlocks(rawText, targetSessionId = null) {
         const idx = generatedCodeSnippetsStore.length; generatedCodeSnippetsStore.push({ lang, code, filename: fn });
         const run = ["html","htm","javascript","js","svg"].includes(lang), card = document.createElement('div');
         card.className = "code-block-card";
-        card.innerHTML = `<div class="code-block-header"><div style="display:flex; align-items:center; gap:8px;"><span style="background:rgba(56,189,248,0.15); color:#38bdf8; padding:3px 8px; border-radius:6px; font-weight:700;">${escapeHtml(lang.toUpperCase())}</span><span style="color:#e2e8f0;">${escapeHtml(fn)}</span></div><div style="display:flex; gap:6px; flex-wrap:wrap;">${run ? `<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#10b981; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx})">▶ Run Live</button>` : ''}<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#334155; color:#f8fafc;" onclick="copyCodeSnippetByIndex(${idx})">📋 Copy</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#0284c7; color:#fff; border:none;" onclick="downloadCodeSnippetByIndex(${idx})">⬇️ Save</button></div></div><pre class="code-block-pre"><code>${escapeHtml(code)}</code></pre>`;
+        card.innerHTML = `<div class="code-block-header"><div style="display:flex; align-items:center; gap:8px;"><span style="background:rgba(16,185,129,0.16); color:#34d399; padding:3px 8px; border-radius:6px; font-weight:700;">${escapeHtml(lang.toUpperCase())}</span><span style="color:#e2e8f0;">${escapeHtml(fn)}</span></div><div style="display:flex; gap:6px; flex-wrap:wrap;">${run ? `<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#059669; color:#fff; border:none;" onclick="openCodeSandboxByIndex(${idx})">▶ Run Live</button>` : ''}<button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#334155; color:#f8fafc;" onclick="copyCodeSnippetByIndex(${idx})">📋 Copy</button><button type="button" class="chip-btn" style="width:auto; padding:4px 11px; font-size:11px; background:#10b981; color:#02140c; border:none; font-weight:700;" onclick="downloadCodeSnippetByIndex(${idx})">⬇️ Save</button></div></div><pre class="code-block-pre"><code>${escapeHtml(code)}</code></pre>`;
         logBox.appendChild(card);
         if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
     }
@@ -1277,7 +1622,7 @@ function openCodeSandboxByIndex(idx) {
     currentSandboxCodeObj = item;
     document.getElementById('codeSandboxTitle').innerText = `💻 KIZA Live App Runner • ${item.filename}`;
     let h = item.code;
-    if (item.lang === "javascript" || item.lang === "js") h = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;background:#0f172a;color:#f8fafc;"><pre id="out"></pre><script>console.log=(...a)=>document.getElementById('out').innerText+=a.join(' ')+'\\n'; try{${item.code}}catch(e){document.getElementById('out').innerText+=e.message}<\/script></body></html>`;
+    if (item.lang === "javascript" || item.lang === "js") h = `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;background:#04110b;color:#ecfdf5;"><pre id="out"></pre><script>console.log=(...a)=>document.getElementById('out').innerText+=a.join(' ')+'\\n'; try{${item.code}}catch(e){document.getElementById('out').innerText+=e.message}<\/script></body></html>`;
     const hook = `<script>window.onerror=(m,s,l)=>window.parent.postMessage({type:'kiza_sandbox_error',message:m+' (Line '+l+')'},'*');<\/script>`;
     document.getElementById('codeSandboxIframe').srcdoc = h.includes("<head>") ? h.replace("<head>", "<head>" + hook) : (hook + h);
     document.getElementById('codeSandboxModal').style.display = "flex";
@@ -1355,9 +1700,9 @@ function collectActiveChatMessagesFromDOM() {
     return items;
 }
 function exportCurrentActiveChatTXT() { const m = collectActiveChatMessagesFromDOM(); if (m.length) triggerTextDownload(`KIZA_Chat_${Date.now()}.txt`, m.map(x => `[${x.time}] ${x.message}`).join("\n")); }
-function exportCurrentActiveChatPDF() { const m = collectActiveChatMessagesFromDOM(); if (m.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; background:#fff; color:#0f172a; padding:24px;"><h2 style="color:#0284c7;">KIZA Chat Export</h2>${m.map(x => `<div class="kiza-avoid-break" style="margin-bottom:10px; padding:10px 14px; border-left:4px solid ${x.sender==='KIZA'?'#0284c7':'#4f46e5'}; background:#f8fafc;"><b>[${x.time}]</b> ${escapeHtml(x.message)}</div>`).join("")}</div>`, `KIZA_Chat_${cleanDisplayNameOnly(currentUser)}.pdf`); }
+function exportCurrentActiveChatPDF() { const m = collectActiveChatMessagesFromDOM(); if (m.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; background:#fff; color:#0f172a; padding:24px;"><h2 style="color:#059669;">KIZA Chat Export</h2>${m.map(x => `<div class="kiza-avoid-break" style="margin-bottom:10px; padding:10px 14px; border-left:4px solid ${x.sender==='KIZA'?'#059669':'#047857'}; background:#f3faf6;"><b>[${x.time}]</b> ${escapeHtml(x.message)}</div>`).join("")}</div>`, `KIZA_Chat_${cleanDisplayNameOnly(currentUser)}.pdf`); }
 function exportArchiveTXT() { if (currentArchiveExportData.length) triggerTextDownload(`KIZA_Archive_${Date.now()}.txt`, currentArchiveExportData.map(m => `[${m.time}] [${m.sender}]: ${m.message}`).join("\n")); }
-function exportArchivePDF() { if (currentArchiveExportData.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; padding:22px; background:#fff; color:#0f172a;"><h2 style="color:#0284c7;">KIZA Saved Chat Archive</h2>${currentArchiveExportData.map(m => `<div class="kiza-avoid-break" style="margin-bottom:8px; padding:8px 12px; border-left:3px solid #0284c7; background:#f8fafc;"><b>[${m.time}] ${escapeHtml(m.sender)}:</b> ${escapeHtml(m.message)}</div>`).join("")}</div>`, `KIZA_Saved_Archive.pdf`); }
+function exportArchivePDF() { if (currentArchiveExportData.length) downloadHtmlAsPdfDirect(`<div style="font-family:'Inter',sans-serif; padding:22px; background:#fff; color:#0f172a;"><h2 style="color:#059669;">KIZA Saved Chat Archive</h2>${currentArchiveExportData.map(m => `<div class="kiza-avoid-break" style="margin-bottom:8px; padding:8px 12px; border-left:3px solid #059669; background:#f3faf6;"><b>[${m.time}] ${escapeHtml(m.sender)}:</b> ${escapeHtml(m.message)}</div>`).join("")}</div>`, `KIZA_Saved_Archive.pdf`); }
 function exportSecurityReportCSV() { if (cachedThreatLogs.length) triggerTextDownload(`KIZA_Security_Audit.csv`, ["ID,Timestamp,Event,User,IP,Details", ...cachedThreatLogs.map(t => `${t.id},"${t.timestamp}","${t.event_type}","${t.username}","${t.ip_address}","${String(t.details || '').replace(/"/g, '""')}"`)].join("\n")); }
 function exportSecurityReportTXT() { if (cachedThreatLogs.length) triggerTextDownload(`KIZA_Security_Audit.txt`, cachedThreatLogs.map(t => `[${t.timestamp}] ${t.event_type} | ${t.username} | ${t.ip_address} | ${t.details}`).join("\n")); }
 
@@ -1391,14 +1736,14 @@ function exportSecurityReportPDF() {
     const cardsHtml = cachedThreatLogs.map((t, idx) => {
         const ev = String(t.event_type || "SECURITY_EVENT").toUpperCase();
         const isC = critSet.has(ev), isH = highSet.has(ev);
-        const sev = isC ? "CRITICAL" : (isH ? "HIGH" : "AUDIT"), col = isC ? "#dc2626" : (isH ? "#d97706" : "#0284c7"), bg = isC ? "#fef2f2" : (isH ? "#fffbeb" : "#f0f9ff");
+        const sev = isC ? "CRITICAL" : (isH ? "HIGH" : "AUDIT"), col = isC ? "#dc2626" : (isH ? "#d97706" : "#059669"), bg = isC ? "#fef2f2" : (isH ? "#fffbeb" : "#ecfdf5");
         const parsed = parseSec(t.details);
         const picBox = t.mugshot
-            ? `<div style="width:128px; flex-shrink:0; background:#0f172a; border:1.5px solid ${col}; border-radius:8px; padding:5px; text-align:center;"><img src="${t.mugshot}" style="width:116px; height:88px; object-fit:cover; border-radius:5px; display:block; margin:0 auto;"><div style="font-size:8px; font-weight:800; color:#fca5a5; font-family:monospace; margin-top:4px;">CAMERA CAPTURE</div></div>`
+            ? `<div style="width:128px; flex-shrink:0; background:#04150e; border:1.5px solid ${col}; border-radius:8px; padding:5px; text-align:center;"><img src="${t.mugshot}" style="width:116px; height:88px; object-fit:cover; border-radius:5px; display:block; margin:0 auto;"><div style="font-size:8px; font-weight:800; color:#fca5a5; font-family:monospace; margin-top:4px;">CAMERA CAPTURE</div></div>`
             : `<div style="width:128px; flex-shrink:0; background:#f1f5f9; border:1px dashed #94a3b8; border-radius:8px; padding:10px 6px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;"><div style="font-size:18px;">🛡️</div><div style="font-size:8px; font-weight:800; color:#475569; font-family:monospace; margin-top:5px;">NO SNAPSHOT</div></div>`;
         return `<div class="kiza-avoid-break" style="border:1px solid #cbd5e1; border-left:4px solid ${col}; border-radius:9px; background:#fff; margin-bottom:12px; overflow:hidden; page-break-inside:avoid;"><div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:${bg}; padding:7px 12px; border-bottom:1px solid #e2e8f0; flex-wrap:wrap;"><div style="display:flex; align-items:center; gap:7px;"><span style="font-family:monospace; font-size:10px; font-weight:800; color:#0f172a; background:#fff; border:1px solid #cbd5e1; padding:2px 6px; border-radius:4px;">INC-${String(t.id || (cachedThreatLogs.length - idx)).padStart(4, '0')}</span><span style="font-size:9.5px; font-weight:800; color:#fff; background:${col}; padding:2px 7px; border-radius:4px;">${sev}</span><span style="font-size:11px; font-weight:800; color:#0f172a;">${escapeHtml(ev)}</span></div><span style="font-family:monospace; font-size:10px; font-weight:700; color:#334155;">${escapeHtml(t.timestamp || nowIst)}</span></div><div style="display:flex; gap:12px; padding:10px 12px;">${picBox}<div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; font-size:11px; color:#0f172a;"><div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TARGET ACCOUNT</div><div style="font-size:11.5px; font-weight:800;">${escapeHtml(t.username || "UNKNOWN")}</div></div><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">SOURCE IP ADDRESS</div><div style="font-family:monospace; font-size:11.5px; font-weight:800; color:${col};">${escapeHtml(t.ip_address || "unknown")}</div></div></div><div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">INCIDENT DETAILS</div><div style="font-size:11px; font-weight:600; color:#1e293b;">${escapeHtml(parsed.reason)}</div></div><div style="display:flex; flex-wrap:wrap; gap:10px; font-size:10px; color:#334155;"><span><b>Location:</b> ${escapeHtml(parsed.location)}</span><span><b>ISP:</b> ${escapeHtml(parsed.isp)}</span><span><b>GPS:</b> ${escapeHtml(parsed.gps)}</span></div></div></div></div>`;
     }).join("");
 
-    const dossier = `<div style="font-family:'Inter',Arial,sans-serif; background:#fff; color:#0f172a; padding:22px 26px; border-radius:10px; border:1px solid #cbd5e1;"><div class="kiza-avoid-break" style="background:linear-gradient(135deg,#090d16 0%,#1e293b 70%,#450a0a 100%); color:#fff; padding:18px 22px; border-radius:10px; border-bottom:4px solid #dc2626; margin-bottom:16px;"><div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.18); padding-bottom:8px; margin-bottom:10px;"><span style="font-family:monospace; font-size:9px; font-weight:800; color:#fca5a5; letter-spacing:2px;">CONFIDENTIAL • INTERNAL SECURITY RECORD • RANKS 1–4</span><span style="font-family:monospace; font-size:9px; font-weight:800; background:#dc2626; padding:2px 8px; border-radius:4px;">OFFICIAL AUDIT</span></div><div style="display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap;"><div><div style="font-size:21px; font-weight:900; letter-spacing:1.2px; color:#fff;">KIZA SECURITY MANAGEMENT</div><div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Forensic Intrusion Ledger, IP Geolocation &amp; Evidence Record</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; color:#e2e8f0; border-left:1px solid rgba(255,255,255,0.22); padding-left:12px;"><div><b>RECORD ID:</b> ${escapeHtml(reportId)}</div><div><b>OFFICER:</b> ${escapeHtml(officerName)} (${escapeHtml(officerRank)})</div><div><b>ISSUED:</b> ${escapeHtml(nowIst)} IST</div></div></div></div><div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px;"><div style="background:#f8fafc; border:1px solid #cbd5e1; border-top:3px solid #0f172a; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TOTAL INCIDENTS</div><div style="font-size:19px; font-weight:900;">${cachedThreatLogs.length}</div></div><div style="background:#fef2f2; border:1px solid #fecaca; border-top:3px solid #dc2626; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#991b1b;">CRITICAL THREATS</div><div style="font-size:19px; font-weight:900; color:#dc2626;">${critCount}</div></div><div style="background:#eff6ff; border:1px solid #bfdbfe; border-top:3px solid #1d4ed8; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#1e40af;">UNIQUE SOURCE IPs</div><div style="font-size:19px; font-weight:900; color:#1d4ed8;">${uniqueIps.size}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #059669; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">VISUAL EVIDENCE</div><div style="font-size:19px; font-weight:900; color:#059669;">${evCount}</div></div></div>${liveBanBanner ? `<div class="kiza-avoid-break" style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #b91c1c; border-radius:8px; padding:9px 12px; margin-bottom:14px; font-size:10.5px; color:#7f1d1d;"><b>ACTIVE ENFORCEMENT ROSTER:</b> ${escapeHtml(liveBanBanner)}</div>` : ''}<div style="font-size:11px; font-weight:800; border-bottom:2px solid #0f172a; padding-bottom:5px; margin-bottom:12px;">CHRONOLOGICAL INCIDENT &amp; EVIDENCE LOG (${cachedThreatLogs.length})</div>${cardsHtml}<div class="kiza-avoid-break" style="margin-top:14px; padding-top:10px; border-top:2px solid #0f172a; display:flex; justify-content:space-between; font-family:monospace; font-size:9px; color:#475569;"><span><b>KIZA SECURITY MANAGEMENT</b> • RECORD ${escapeHtml(reportId)} • DO NOT DISTRIBUTE</span><span>AUTHORIZED: ${escapeHtml(officerName)} • ${escapeHtml(nowIst)} IST</span></div></div>`;
+    const dossier = `<div style="font-family:'Inter',Arial,sans-serif; background:#fff; color:#0f172a; padding:22px 26px; border-radius:10px; border:1px solid #cbd5e1;"><div class="kiza-avoid-break" style="background:linear-gradient(135deg,#04150e 0%,#064e3b 70%,#450a0a 100%); color:#fff; padding:18px 22px; border-radius:10px; border-bottom:4px solid #dc2626; margin-bottom:16px;"><div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.18); padding-bottom:8px; margin-bottom:10px;"><span style="font-family:monospace; font-size:9px; font-weight:800; color:#fca5a5; letter-spacing:2px;">CONFIDENTIAL • INTERNAL SECURITY RECORD • RANKS 1–4</span><span style="font-family:monospace; font-size:9px; font-weight:800; background:#dc2626; padding:2px 8px; border-radius:4px;">OFFICIAL AUDIT</span></div><div style="display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap;"><div><div style="font-size:21px; font-weight:900; letter-spacing:1.2px; color:#fff;">KIZA SECURITY MANAGEMENT</div><div style="font-size:11px; color:#d1fae5; margin-top:4px;">Forensic Intrusion Ledger, IP Geolocation &amp; Evidence Record</div></div><div style="text-align:right; font-family:monospace; font-size:9.5px; color:#ecfdf5; border-left:1px solid rgba(255,255,255,0.22); padding-left:12px;"><div><b>RECORD ID:</b> ${escapeHtml(reportId)}</div><div><b>OFFICER:</b> ${escapeHtml(officerName)} (${escapeHtml(officerRank)})</div><div><b>ISSUED:</b> ${escapeHtml(nowIst)} IST</div></div></div></div><div class="kiza-avoid-break" style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px;"><div style="background:#f8fafc; border:1px solid #cbd5e1; border-top:3px solid #0f172a; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#64748b;">TOTAL INCIDENTS</div><div style="font-size:19px; font-weight:900;">${cachedThreatLogs.length}</div></div><div style="background:#fef2f2; border:1px solid #fecaca; border-top:3px solid #dc2626; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#991b1b;">CRITICAL THREATS</div><div style="font-size:19px; font-weight:900; color:#dc2626;">${critCount}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #059669; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">UNIQUE SOURCE IPs</div><div style="font-size:19px; font-weight:900; color:#059669;">${uniqueIps.size}</div></div><div style="background:#ecfdf5; border:1px solid #a7f3d0; border-top:3px solid #047857; border-radius:8px; padding:9px 10px;"><div style="font-size:8.5px; font-weight:800; color:#065f46;">VISUAL EVIDENCE</div><div style="font-size:19px; font-weight:900; color:#047857;">${evCount}</div></div></div>${liveBanBanner ? `<div class="kiza-avoid-break" style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #b91c1c; border-radius:8px; padding:9px 12px; margin-bottom:14px; font-size:10.5px; color:#7f1d1d;"><b>ACTIVE ENFORCEMENT ROSTER:</b> ${escapeHtml(liveBanBanner)}</div>` : ''}<div style="font-size:11px; font-weight:800; border-bottom:2px solid #0f172a; padding-bottom:5px; margin-bottom:12px;">CHRONOLOGICAL INCIDENT &amp; EVIDENCE LOG (${cachedThreatLogs.length})</div>${cardsHtml}<div class="kiza-avoid-break" style="margin-top:14px; padding-top:10px; border-top:2px solid #0f172a; display:flex; justify-content:space-between; font-family:monospace; font-size:9px; color:#475569;"><span><b>KIZA SECURITY MANAGEMENT</b> • RECORD ${escapeHtml(reportId)} • DO NOT DISTRIBUTE</span><span>AUTHORIZED: ${escapeHtml(officerName)} • ${escapeHtml(nowIst)} IST</span></div></div>`;
     downloadHtmlAsPdfDirect(dossier, `KIZA_Security_Record_${reportId}.pdf`);
 }
