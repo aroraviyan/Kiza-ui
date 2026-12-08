@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.2 — PRE-BOOT TURNSTILE GATE, 3-TIER WI-FI BOOT & CONCURRENT MULTI-CHAT
+// KIZA v12.4 — EMERALD EDITION: TURNSTILE GATE, 3-TIER WI-FI BOOT & MULTI-CHAT
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -19,7 +19,7 @@ function getRawFetchFn() {
     return (typeof window.__kizaRawFetch === "function") ? window.__kizaRawFetch : window.fetch.bind(window);
 }
 
-function setPreBootStatus(text, color = "#38bdf8") {
+function setPreBootStatus(text, color = "#34d399") {
     const el = document.getElementById('preBootStatus');
     if (el) {
         el.innerText = text;
@@ -60,7 +60,7 @@ function openPreBootTurnstileGate(reasonText = "Complete human verification to b
     if (topStatus) topStatus.innerText = reasonText;
 
     hidePreBootError();
-    setPreBootStatus("Checking Wi-Fi & loading Cloudflare Turnstile...", "#38bdf8");
+    setPreBootStatus("Checking Wi-Fi & loading Cloudflare Turnstile...", "#34d399");
 
     // Silently wake Render backend in the background while user verifies
     if (navigator.onLine) {
@@ -115,7 +115,7 @@ function mountOrResetPreBootTurnstile() {
                 kizaTurnstileWidgetId = null;
             }
             box.innerHTML = "";
-            setPreBootStatus("Waiting for human verification...", "#38bdf8");
+            setPreBootStatus("Waiting for human verification...", "#34d399");
             kizaTurnstileWidgetId = window.turnstile.render(box, {
                 sitekey: sitekey,
                 theme: "dark",
@@ -123,8 +123,7 @@ function mountOrResetPreBootTurnstile() {
                 callback: (cfToken) => handlePreBootTurnstileSuccess(cfToken),
                 "expired-callback": () => {
                     window.__kizaPageGateToken = "";
-                    setPreBootStatus("Verification expired — please verify again.", "#fbbf24");
-                    try { window.turnstile.reset(kizaTurnstileWidgetId); } catch (e) {}
+                    setPreBootStatus("Verification expired — tap Retry to verify again.", "#fbbf24");
                 },
                 "error-callback": () => {
                     setPreBootStatus("Verification widget error.", "#f87171");
@@ -145,7 +144,7 @@ function mountOrResetPreBootTurnstile() {
         return;
     }
 
-    box.innerHTML = `<span style="font-size:12px; color:#38bdf8;"><span class="boot-spinner-dot"></span> Loading Cloudflare Turnstile...</span>`;
+    box.innerHTML = `<span style="font-size:12px; color:#34d399;"><span class="boot-spinner-dot"></span> Loading Cloudflare Turnstile...</span>`;
     const startWait = Date.now();
     const pollTurnstile = () => {
         if (typeof window.turnstile !== "undefined" && typeof window.turnstile.render === "function") {
@@ -247,11 +246,11 @@ function setBootWifiBadge(text, mode = "info") {
     const badge = document.getElementById('bootWifiBadge');
     if (!badge) return;
     const palette = {
-        info: { bg: "rgba(56,189,248,0.14)", br: "rgba(56,189,248,0.4)", col: "#38bdf8" },
-        ok:   { bg: "rgba(16,185,129,0.14)", br: "rgba(16,185,129,0.45)", col: "#34d399" },
+        info: { bg: "rgba(16,185,129,0.16)", br: "rgba(52,211,153,0.45)", col: "#34d399" },
+        ok:   { bg: "rgba(16,185,129,0.20)", br: "rgba(110,231,183,0.55)", col: "#6ee7b7" },
         warn: { bg: "rgba(245,158,11,0.14)", br: "rgba(245,158,11,0.45)", col: "#fbbf24" },
         err:  { bg: "rgba(239,68,68,0.16)", br: "rgba(239,68,68,0.5)", col: "#f87171" }
-    }[mode] || { bg: "rgba(56,189,248,0.14)", br: "rgba(56,189,248,0.4)", col: "#38bdf8" };
+    }[mode] || { bg: "rgba(16,185,129,0.16)", br: "rgba(52,211,153,0.45)", col: "#34d399" };
     badge.style.background = palette.bg;
     badge.style.borderColor = palette.br;
     badge.style.color = palette.col;
@@ -375,7 +374,7 @@ async function runKizaStartupBootSequence() {
         setBootStepState('bootStepWifi', 'warn', `⚠️ ${steadyRtt}ms${droppedOnce ? ' (Drops)' : ''}`);
         setBootStepState('bootStepServer', 'ok', `✓ Online (${steadyRtt}ms)`);
         setBootWifiBadge(`🟡 Slow / Unstable Wi-Fi (${steadyRtt}ms${netMeta ? ' • ' + netMeta : ''})`, "warn");
-        setBootWifiAdvice("⚠️ Slow or unstable Wi-Fi detected — chat will work fine, but HD images, 4-scene videos, and Live Call may take extra time.");
+        setBootWifiAdvice("⚠️ Slow or unstable Wi-Fi detected — chat will work fine, but HD images, 30fps videos, and Live Call may take extra time.");
         if (pingEl) { pingEl.innerText = `⚠️ ${steadyRtt}ms`; pingEl.style.color = "var(--warning)"; }
     } else {
         setBootStepState('bootStepWifi', 'ok', `✓ Strong (${steadyRtt}ms${netMeta ? ' • ' + netMeta : ''})`);
@@ -424,7 +423,7 @@ async function runKizaStartupBootSequence() {
         } else {
             forceLogout();
             const errBoxAuth = document.getElementById('authError');
-            if (errBoxAuth) { errBoxAuth.style.color = "var(--danger)"; errBoxAuth.innerText = "Session expired — sign in anytime with Google or Gmail."; }
+            if (errBoxAuth) { errBoxAuth.style.color = "var(--danger)"; errBoxAuth.innerText = "Session expired — sign in anytime with Google or your Email ID."; }
             setBootStepState('bootStepSecurity', 'ok', '✓ Login Ready');
         }
     } else {
@@ -638,9 +637,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v12.2",
-        title: "Pre-Boot Cloudflare Turnstile Gate & 3-Tier Wi-Fi Boot Diagnostics",
-        description: "Added dark Managed Cloudflare Turnstile verification once before boot-up with a 60-min IP-bound RAM Page Pass, removed login-modal CAPTCHA clutter for instant Google/Gmail sign-in, upgraded boot loader with 3-tier Wi-Fi latency & jitter detection, and kept inline chat files & character-accurate 8-step FLUX.",
+        version: "v12.4",
+        title: "Emerald Edition: Multi-Domain Auto-OTP, Photorealistic Media & 30fps Transitions",
+        description: "Switched to the Emerald Green theme with a new geometric prism-star logo, enabled Sign In & Sign Up for Gmail and all other email domains with live DNS verification + separate auto-OTP screen (40s resend), upgraded images & videos to photorealistic 35mm cinema by default, and rebuilt videos at 30fps with 3 cinematic transitions.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -748,6 +747,7 @@ function extractFriendlyAssistantMessage(fullText) {
         .replace(/\[GENERATE_IMAGE:[^\]]+\]/gi, '')
         .replace(/\[GENERATE_VIDEO:[^\]]+\]/gi, '')
         .replace(/\[MEDIA_ID:[^\]]+\]/gi, '')
+        .replace(/\[MEDIA_TITLE:[^\]]+\]/gi, '')
         .replace(/\[CONTINUITY_EDIT\]/gi, '')
         .replace(/\[GENERATING_PDF:[^\]]+\]/g, '')
         .replace(/\[ZERO_TRUST_CONFIRM:[^\]]+\]/g, '')
@@ -1217,21 +1217,25 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
             if (log.role !== "USER") {
                 appendMessageActionBar(div, cleanMsg, "");
 
+                const titleTagM = rawMsg.match(/\[MEDIA_TITLE:([^\]]+)\]/i);
+                const taggedTitle = titleTagM ? titleTagM[1].trim() : null;
+
                 const medM = rawMsg.match(/\[MEDIA_ID:([^\]]+)\]/i);
                 if (medM && mediaMap[medM[1].trim()]) {
                     const medObj = mediaMap[medM[1].trim()];
+                    const cleanMediaTitle = taggedTitle || medObj.payload?.title || medObj.prompt || "HD Media";
                     if (medObj.media_type === "image" && medObj.payload?.image_base64 && typeof generateAndRenderFreeImageCard === "function") {
-                        await generateAndRenderFreeImageCard(medObj.prompt || "Picture", medObj.payload.image_base64, null, true, sessionId);
+                        await generateAndRenderFreeImageCard(medObj.prompt || "Picture", medObj.payload.image_base64, null, true, sessionId, cleanMediaTitle);
                     } else if (medObj.media_type === "video" && Array.isArray(medObj.payload?.frames) && typeof generateAndRenderFreeVideoCard === "function") {
-                        await generateAndRenderFreeVideoCard(medObj.prompt || "Video", medObj.payload.frames, true, sessionId);
+                        await generateAndRenderFreeVideoCard(medObj.prompt || "Video", medObj.payload.frames, true, sessionId, cleanMediaTitle);
                     }
                 } else {
                     const legacyImg = rawMsg.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
                     const legacyVid = rawMsg.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
                     if (legacyImg && typeof generateAndRenderFreeImageCard === "function") {
-                        await generateAndRenderFreeImageCard(legacyImg[1].trim(), null, null, true, sessionId);
+                        await generateAndRenderFreeImageCard(legacyImg[1].trim(), null, null, true, sessionId, taggedTitle);
                     } else if (legacyVid && typeof generateAndRenderFreeVideoCard === "function") {
-                        await generateAndRenderFreeVideoCard(legacyVid[1].trim(), null, true, sessionId);
+                        await generateAndRenderFreeVideoCard(legacyVid[1].trim(), null, true, sessionId, taggedTitle);
                     }
                 }
 
@@ -1240,7 +1244,7 @@ async function loadSessionDirectlyFromSidebar(sessionId) {
                     if (fm && typeof renderInChatVisualFileCard === "function") {
                         const fExt = fm[1].toLowerCase().trim();
                         const fTopic = fm[2].trim();
-                        const fTheme = (fm[3] || "cyber_dark").toLowerCase().replace(/\s+/g, '_');
+                        const fTheme = (fm[3] || "green").toLowerCase().replace(/\s+/g, '_');
                         if ((fExt === "pdf" || fExt === "pptx") && typeof preloadAllQueryImagesInContent === "function") {
                             preloadAllQueryImagesInContent(rawMsg).catch(() => {});
                         }
@@ -1300,7 +1304,7 @@ function startNewSession() {
     currentSessionId = generateSessionId();
     clearImageAttachment();
     if (typeof kizaContinuityState !== "undefined") {
-        kizaContinuityState = { type: null, title: "", imageBase64: null, videoMeta: null, lastPrompt: "", docExt: "", docTheme: "cyber_dark", docLayout: "infographic", docBlueprint: "", docRawContent: "" };
+        kizaContinuityState = { type: null, title: "", imageBase64: null, videoMeta: null, lastPrompt: "", docExt: "", docTheme: "green", docLayout: "infographic", docBlueprint: "", docRawContent: "" };
     }
     document.getElementById('actionLog').innerHTML = `<div>> <b>[KIZA]:</b> Fresh conversation started! Other chats keep running in the background.</div>`;
     syncComposerJobStateUI();
@@ -1410,7 +1414,7 @@ function openInteractiveTutorialGuidePDF() {
     const logBox = document.getElementById('actionLog');
     const card = document.createElement('div');
     card.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:14px; padding:14px; margin-top:6px; white-space:normal;";
-    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;"><div><b>📘 KIZA Official User Guide (tutorial.pdf)</b></div><div style="display:flex; gap:6px;"><a href="tutorial.pdf" target="_blank" rel="noopener" class="chip-btn" style="width:auto; padding:6px 12px; font-size:11px; text-decoration:none;">📖 Open</a><a href="tutorial.pdf" download="KIZA_Guide.pdf" class="send-btn" style="padding:6px 13px; font-size:11px; text-decoration:none;">⬇️ Download</a></div></div><iframe src="tutorial.pdf#toolbar=0" style="width:100%; height:420px; border:1px solid var(--card-border); border-radius:10px; background:#0f172a;"></iframe>`;
+    card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;"><div><b>📘 KIZA Official User Guide (tutorial.pdf)</b></div><div style="display:flex; gap:6px;"><a href="tutorial.pdf" target="_blank" rel="noopener" class="chip-btn" style="width:auto; padding:6px 12px; font-size:11px; text-decoration:none;">📖 Open</a><a href="tutorial.pdf" download="KIZA_Guide.pdf" class="send-btn" style="padding:6px 13px; font-size:11px; text-decoration:none;">⬇️ Download</a></div></div><iframe src="tutorial.pdf#toolbar=0" style="width:100%; height:420px; border:1px solid var(--card-border); border-radius:10px; background:#04110b;"></iframe>`;
     logBox.appendChild(card); logBox.scrollTop = logBox.scrollHeight;
 }
 
@@ -1438,7 +1442,7 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF PART 1 OF 2 (app.js TOP HALF) — PASTE PART 2 DIRECTLY BELOW THIS LINE ===
+// === END OF PART 4 OF 8 (app.js TOP HALF) — PASTE PART 5 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
@@ -1886,7 +1890,7 @@ function checkAndRenderLiveCallMinutes() {
             if (wbObj && wbObj.image) {
                 const wbCard = document.createElement('div');
                 wbCard.style.cssText = "background:var(--card-bg); border:1.5px solid var(--accent-primary); border-radius:16px; padding:12px; margin-top:6px; white-space:normal;";
-                wbCard.innerHTML = `<div style="font-weight:800; font-size:12.5px; color:var(--accent-primary); margin-bottom:8px;">🎨 Whiteboard (${escapeHtml(wbObj.timestamp || '')})</div><img src="${wbObj.image}" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; background:#090f1d; margin-bottom:8px;"><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(wbObj.note || '')}</div>`;
+                wbCard.innerHTML = `<div style="font-weight:800; font-size:12.5px; color:var(--accent-primary); margin-bottom:8px;">🎨 Whiteboard (${escapeHtml(wbObj.timestamp || '')})</div><img src="${wbObj.image}" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; background:#04110b; margin-bottom:8px;"><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(wbObj.note || '')}</div>`;
                 logBox.appendChild(wbCard);
             }
         }
@@ -1907,7 +1911,7 @@ function checkAndRenderLiveCallMinutes() {
 }
 
 // ==========================================================
-// 9. CONCURRENT MULTI-CHAT STREAMER, AUTO-RETRY & INLINE FILES
+// 9. CONCURRENT MULTI-CHAT STREAMER, AUTO-RETRY, CLEAN MEDIA TITLES & INLINE FILES
 // ==========================================================
 const SLASH_COMMANDS_CATALOG = [
     { cmd: "/help", desc: "Open Official Guide PDF & manifest", maxRank: 5 },
@@ -1985,7 +1989,7 @@ function renderZeroTrustConfirmationCard(pendingCmd, targetSessionId = null) {
     card.innerHTML = `
         <div style="font-size:12px; font-weight:700; color:var(--warning); margin-bottom:8px;">🛡️ Zero-Trust Action Guard: Confirm execution of <code>${escapeHtml(pendingCmd)}</code></div>
         <div style="display:flex; gap:8px;">
-            <button type="button" class="send-btn" style="background:var(--danger); color:#fff; padding:6px 14px; font-size:11.5px;">✓ Confirm &amp; Execute</button>
+            <button type="button" class="send-btn" style="background:var(--danger) !important; color:#fff; padding:6px 14px; font-size:11.5px;">✓ Confirm &amp; Execute</button>
             <button type="button" class="chip-btn" style="width:auto; padding:6px 12px; font-size:11.5px;">✕ Cancel</button>
         </div>
     `;
@@ -2220,8 +2224,8 @@ async function submitCommand(opts = {}) {
     }
 
     let accumulatedText = "", isStreamError = false, renderedPlanner = false, playedAudioFromStream = false;
-    let serverGeneratedImgB64 = null, serverGeneratedImgPrompt = "";
-    let serverGeneratedVidFrames = null, serverGeneratedVidPrompt = "";
+    let serverGeneratedImgB64 = null, serverGeneratedImgPrompt = "", serverGeneratedImgTitle = "";
+    let serverGeneratedVidFrames = null, serverGeneratedVidPrompt = "", serverGeneratedVidTitle = "";
 
     const continuityPayload = (typeof getActiveContinuityPayload === "function") ? getActiveContinuityPayload() : {};
     const reqPayload = {
@@ -2264,10 +2268,12 @@ async function submitCommand(opts = {}) {
             if (jsonData.generated_image_base64) {
                 serverGeneratedImgB64 = jsonData.generated_image_base64;
                 serverGeneratedImgPrompt = jsonData.generated_image_prompt || rawText;
+                serverGeneratedImgTitle = jsonData.generated_image_title || rawText;
             }
             if (Array.isArray(jsonData.generated_video_frames) && jsonData.generated_video_frames.length) {
                 serverGeneratedVidFrames = jsonData.generated_video_frames;
                 serverGeneratedVidPrompt = jsonData.generated_video_prompt || rawText;
+                serverGeneratedVidTitle = jsonData.generated_video_title || rawText;
             }
             if (jsonData.ip_banned && getAccountScopeKey() === jobAcctKey) {
                 kizaSpan.textContent = accumulatedText;
@@ -2297,9 +2303,11 @@ async function submitCommand(opts = {}) {
                         } else if (payload.type === "media_image" && payload.image_base64) {
                             serverGeneratedImgB64 = payload.image_base64;
                             serverGeneratedImgPrompt = payload.prompt || rawText;
+                            serverGeneratedImgTitle = payload.title || rawText;
                         } else if (payload.type === "media_video" && Array.isArray(payload.frames)) {
                             serverGeneratedVidFrames = payload.frames;
                             serverGeneratedVidPrompt = payload.prompt || rawText;
+                            serverGeneratedVidTitle = payload.title || rawText;
                         } else if (payload.type === "token") {
                             if (payload.is_error) isStreamError = true;
                             accumulatedText += payload.text;
@@ -2330,10 +2338,12 @@ async function submitCommand(opts = {}) {
                 if (syncData.generated_image_base64) {
                     serverGeneratedImgB64 = syncData.generated_image_base64;
                     serverGeneratedImgPrompt = syncData.generated_image_prompt || rawText;
+                    serverGeneratedImgTitle = syncData.generated_image_title || rawText;
                 }
                 if (Array.isArray(syncData.generated_video_frames) && syncData.generated_video_frames.length) {
                     serverGeneratedVidFrames = syncData.generated_video_frames;
                     serverGeneratedVidPrompt = syncData.generated_video_prompt || rawText;
+                    serverGeneratedVidTitle = syncData.generated_video_title || rawText;
                 }
                 if (syncData.audio_base64 && isViewingThisJob()) { playedAudioFromStream = true; playKizaAudio(syncData.audio_base64, extractFriendlyAssistantMessage(accumulatedText)); }
             }
@@ -2353,23 +2363,39 @@ async function submitCommand(opts = {}) {
             const ztMatch = accumulatedText.match(/\[ZERO_TRUST_CONFIRM:([^\]]+)\]/);
             if (ztMatch) renderZeroTrustConfirmationCard(ztMatch[1].trim(), jobSessionId);
 
+            const mediaTitleM = accumulatedText.match(/\[MEDIA_TITLE:([^\]]+)\]/i);
+            const taggedTitle = mediaTitleM ? mediaTitleM[1].trim() : "";
+
             const imgGenMatch = accumulatedText.match(/\[GENERATE_IMAGE:([^\]]+)\]/i);
             const vidGenMatch = accumulatedText.match(/\[GENERATE_VIDEO:([^\]]+)\]/i);
             const isContinuityEdit = /\[CONTINUITY_EDIT\]/i.test(accumulatedText);
             const refEditImg = isContinuityEdit ? (currentAttachedImg || (typeof kizaContinuityState !== "undefined" ? kizaContinuityState.imageBase64 : null) || null) : null;
 
             if ((serverGeneratedImgB64 || imgGenMatch) && typeof generateAndRenderFreeImageCard === "function") {
-                await generateAndRenderFreeImageCard(serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText), serverGeneratedImgB64, refEditImg, false, jobSessionId);
+                await generateAndRenderFreeImageCard(
+                    serverGeneratedImgPrompt || (imgGenMatch ? imgGenMatch[1].trim() : rawText),
+                    serverGeneratedImgB64,
+                    refEditImg,
+                    false,
+                    jobSessionId,
+                    serverGeneratedImgTitle || taggedTitle || rawText
+                );
             }
             if ((serverGeneratedVidFrames || vidGenMatch) && typeof generateAndRenderFreeVideoCard === "function") {
-                await generateAndRenderFreeVideoCard(serverGeneratedVidPrompt || (vidGenMatch ? vidGenMatch[1].trim() : rawText), serverGeneratedVidFrames, false, jobSessionId);
+                await generateAndRenderFreeVideoCard(
+                    serverGeneratedVidPrompt || (vidGenMatch ? vidGenMatch[1].trim() : rawText),
+                    serverGeneratedVidFrames,
+                    false,
+                    jobSessionId,
+                    serverGeneratedVidTitle || taggedTitle || rawText
+                );
             }
 
             if (accumulatedText.includes("[GENERATE_FILE:")) {
                 const fm = accumulatedText.match(/\[GENERATE_FILE:([^:]+):([^:\]]+)(?::([^\]]+))?\]/);
                 const fileExt = fm ? fm[1] : (clientFileIntent ? clientFileIntent.ext : "pdf");
                 const fileTopic = fm ? fm[2] : (clientFileIntent ? clientFileIntent.topic : "Report");
-                const fileTheme = (fm && fm[3]) ? fm[3].toLowerCase().replace(/\s+/g, '_') : (clientFileIntent ? clientFileIntent.styleTheme : "cyber_dark");
+                const fileTheme = (fm && fm[3]) ? fm[3].toLowerCase().replace(/\s+/g, '_') : (clientFileIntent ? clientFileIntent.styleTheme : "green");
                 const layoutToUse = (fileTheme === "movie_theater" || clientFileIntent?.layoutFormat === "movie_theater") ? "movie_theater" : (clientFileIntent?.layoutFormat || "infographic");
                 await prepareAndPreviewUniversalFile(fileExt, fileTopic, accumulatedText, currentAttachedImg, fileTheme, layoutToUse, jobSessionId);
             } else if (clientFileIntent && !isStreamError && !imgGenMatch && !vidGenMatch && !serverGeneratedImgB64 && !serverGeneratedVidFrames) {
@@ -2445,8 +2471,8 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('authUser')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('authPass')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('authFullName')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
-    document.getElementById('authOtpInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
     document.getElementById('authPin')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
+    document.getElementById('authOtpInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") verifyOtpAndCompleteSignup(); });
     document.getElementById('pinGateInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitPinGate(); });
     document.getElementById('broadcastMsgInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitBroadcastModal(); });
 
