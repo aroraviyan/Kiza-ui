@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content, viewport-fit=cover">
     <meta name="referrer" content="no-referrer">
-    <meta name="theme-color" content="#071324">
+    <meta name="theme-color" content="#04150e">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="KIZA">
@@ -17,12 +17,61 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=12.2">
+    <link rel="stylesheet" href="style.css?v=12.4">
 
     <style>
+        /* ==========================================================
+           KIZA v12.4 — EMERALD GREEN THEME (LIGHT & DARK)
+           ========================================================== */
+        :root {
+            --accent-primary: #059669 !important;
+            --accent-secondary: #10b981 !important;
+            --accent-glow: #34d399 !important;
+            --chip-bg: rgba(16, 185, 129, 0.11) !important;
+            --bg-main: #f3faf6 !important;
+            --bg-surface: #e6f5ed !important;
+            --card-bg: #ffffff !important;
+            --card-border: rgba(5, 150, 105, 0.22) !important;
+        }
+        body.dark-mode,
+        body[data-theme="dark"],
+        html[data-theme="dark"] {
+            --accent-primary: #10b981 !important;
+            --accent-secondary: #34d399 !important;
+            --accent-glow: #6ee7b7 !important;
+            --chip-bg: rgba(16, 185, 129, 0.14) !important;
+            --bg-main: #04110b !important;
+            --bg-surface: #071d14 !important;
+            --card-bg: #0a2419 !important;
+            --card-border: rgba(52, 211, 153, 0.24) !important;
+        }
+        .send-btn {
+            background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+            color: #ffffff !important;
+        }
+        .send-btn:hover {
+            filter: brightness(1.08);
+        }
+        .live-call-btn {
+            background: linear-gradient(135deg, #047857 0%, #10b981 100%) !important;
+            color: #ffffff !important;
+        }
+        .tab-btn.active,
+        .sidebar-tab-btn.active,
+        .gem-pill.active,
+        .sidebar-chat-item.active {
+            border-color: #10b981 !important;
+            background: rgba(16, 185, 129, 0.18) !important;
+            color: var(--accent-primary) !important;
+        }
+        .core-orb {
+            box-shadow: 0 0 26px rgba(16, 185, 129, 0.48), 0 0 54px rgba(52, 211, 153, 0.2) !important;
+            border-color: #34d399 !important;
+        }
+
         @keyframes kizaBootPulse {
-            0%, 100% { box-shadow: 0 0 22px rgba(0, 242, 254, 0.35), 0 0 48px rgba(56, 189, 248, 0.15); transform: scale(1); }
-            50% { box-shadow: 0 0 34px rgba(0, 242, 254, 0.65), 0 0 64px rgba(56, 189, 248, 0.3); transform: scale(1.03); }
+            0%, 100% { box-shadow: 0 0 22px rgba(16, 185, 129, 0.42), 0 0 48px rgba(52, 211, 153, 0.18); transform: scale(1); }
+            50% { box-shadow: 0 0 36px rgba(52, 211, 153, 0.72), 0 0 68px rgba(16, 185, 129, 0.32); transform: scale(1.03); }
         }
         @keyframes kizaBootSpin {
             to { transform: rotate(360deg); }
@@ -31,12 +80,12 @@
             position: fixed;
             inset: 0;
             z-index: 99999;
-            background: radial-gradient(circle at 50% 25%, #0c1f3d 0%, #060b16 70%, #030712 100%);
+            background: radial-gradient(circle at 50% 22%, #0a2e1f 0%, #04150e 65%, #020a06 100%);
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 20px;
-            color: #f8fafc;
+            color: #ecfdf5;
             font-family: 'Inter', sans-serif;
             transition: opacity 0.35s ease, visibility 0.35s ease;
         }
@@ -48,11 +97,11 @@
         .boot-card {
             width: 100%;
             max-width: 430px;
-            background: rgba(10, 18, 34, 0.94);
-            border: 1.5px solid rgba(56, 189, 248, 0.38);
+            background: rgba(6, 25, 17, 0.94);
+            border: 1.5px solid rgba(52, 211, 153, 0.4);
             border-radius: 20px;
             padding: 26px 24px;
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -60,11 +109,11 @@
             text-align: center;
         }
         .boot-logo-wrap {
-            width: 76px;
-            height: 76px;
+            width: 78px;
+            height: 78px;
             border-radius: 50%;
             padding: 3px;
-            background: linear-gradient(135deg, #00f2fe, #38bdf8, #6366f1);
+            background: linear-gradient(135deg, #6ee7b7, #10b981, #047857);
             animation: kizaBootPulse 2.2s ease-in-out infinite;
             display: flex;
             align-items: center;
@@ -75,19 +124,19 @@
             height: 100%;
             border-radius: 50%;
             object-fit: cover;
-            background: #071324;
+            background: #04150e;
         }
         .boot-progress-track {
             width: 100%;
             height: 7px;
-            background: rgba(148, 163, 184, 0.16);
+            background: rgba(167, 243, 208, 0.14);
             border-radius: 999px;
             overflow: hidden;
         }
         .boot-progress-fill {
             width: 8%;
             height: 100%;
-            background: linear-gradient(90deg, #00f2fe, #38bdf8, #818cf8);
+            background: linear-gradient(90deg, #059669, #10b981, #6ee7b7);
             border-radius: 999px;
             transition: width 0.3s ease;
         }
@@ -97,8 +146,8 @@
             flex-direction: column;
             gap: 7px;
             text-align: left;
-            background: rgba(15, 23, 42, 0.72);
-            border: 1px solid rgba(148, 163, 184, 0.16);
+            background: rgba(4, 18, 12, 0.78);
+            border: 1px solid rgba(52, 211, 153, 0.18);
             border-radius: 12px;
             padding: 11px 13px;
             font-size: 12px;
@@ -117,7 +166,7 @@
             display: inline-block;
             width: 11px;
             height: 11px;
-            border: 2px solid #38bdf8;
+            border: 2px solid #34d399;
             border-top-color: transparent;
             border-radius: 50%;
             animation: kizaBootSpin 0.7s linear infinite;
@@ -150,43 +199,43 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
 </head>
 <body>
-    <!-- KIZA PRE-BOOT CLOUDFLARE TURNSTILE GATE + WI-FI DIAGNOSTIC BOOT SCREEN -->
+    <!-- KIZA PRE-BOOT CLOUDFLARE TURNSTILE GATE + 3-TIER WI-FI BOOT SCREEN -->
     <div id="kizaBootScreen">
         <div class="boot-card">
             <div class="boot-logo-wrap">
-                <img src="logo.jpg" alt="KIZA" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/><text x=%2260%22 y=%2270%22 font-family=%22Arial%22 font-weight=%22900%22 font-size=%2224%22 text-anchor=%22middle%22 fill=%22%2300f2fe%22>KIZA</text></svg>';">
+                <img src="logo.jpg" alt="KIZA" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><defs><linearGradient id=%22g%22 x1=%220%25%22 y1=%220%25%22 x2=%22100%25%22 y2=%22100%25%22><stop offset=%220%25%22 stop-color=%22%236ee7b7%22/><stop offset=%2250%25%22 stop-color=%22%2310b981%22/><stop offset=%22100%25%22 stop-color=%22%23047857%22/></linearGradient></defs><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22url(%23g)%22/></svg>';">
             </div>
 
             <div>
-                <div style="font-size:21px; font-weight:800; letter-spacing:1.4px; color:#f8fafc;">KIZA <span style="color:#00f2fe;">v12.2</span></div>
-                <div id="bootStatusText" style="font-size:12px; color:#94a3b8; margin-top:3px;">Complete human verification to boot KIZA</div>
+                <div style="font-size:21px; font-weight:800; letter-spacing:1.4px; color:#ecfdf5;">KIZA <span style="color:#34d399;">v12.4</span></div>
+                <div id="bootStatusText" style="font-size:12px; color:#a7f3d0; margin-top:3px;">Complete human verification to boot KIZA</div>
             </div>
 
             <!-- STAGE 0: PRE-BOOT CLOUDFLARE TURNSTILE GATE -->
             <div id="kizaPreBootPane" style="width:100%; display:flex; flex-direction:column; align-items:center; gap:12px;">
-                <div style="font-size:11.5px; color:#cbd5e1; line-height:1.45; background:rgba(15,23,42,0.75); border:1px solid rgba(56,189,248,0.28); border-radius:12px; padding:10px 12px; width:100%;">
+                <div style="font-size:11.5px; color:#d1fae5; line-height:1.45; background:rgba(4,24,16,0.82); border:1px solid rgba(52,211,153,0.3); border-radius:12px; padding:10px 12px; width:100%;">
                     🛡️ <b>One-Time Page Verification:</b> Verify once below to boot KIZA and sign in anytime during this session.
                 </div>
 
                 <div id="kizaTurnstileBox" data-sitekey="0x4AAAAAAGf44ty6rwzRXcuA">
-                    <span style="font-size:12px; color:#38bdf8;"><span class="boot-spinner-dot"></span> Loading Cloudflare Turnstile...</span>
+                    <span style="font-size:12px; color:#34d399;"><span class="boot-spinner-dot"></span> Loading Cloudflare Turnstile...</span>
                 </div>
 
-                <div id="preBootStatus" style="font-size:11.5px; font-weight:600; color:#38bdf8; min-height:16px;">Waiting for security check...</div>
+                <div id="preBootStatus" style="font-size:11.5px; font-weight:600; color:#34d399; min-height:16px;">Waiting for security check...</div>
 
                 <div id="preBootWifiError" style="display:none; width:100%; flex-direction:column; gap:8px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.45); border-radius:12px; padding:11px; text-align:left;">
                     <div id="preBootErrTitle" style="font-size:12px; font-weight:800; color:#fca5a5;">⚠️ Wi-Fi / Verification Issue</div>
                     <div id="preBootErrMsg" style="font-size:11.5px; color:#e2e8f0; line-height:1.45;">Cannot reach Cloudflare verification. Check your Wi-Fi or disable ad-blockers, then retry.</div>
                     <div style="display:flex; gap:8px; margin-top:2px;">
-                        <button type="button" onclick="retryPreBootTurnstileGate()" style="flex:1; border:none; border-radius:9px; padding:8px 12px; background:linear-gradient(135deg,#0284c7,#00f2fe); color:#041225; font-weight:800; font-size:12px; cursor:pointer;">🔄 Retry</button>
-                        <button type="button" onclick="dismissKizaBootScreen()" style="flex:1; border:1px solid rgba(148,163,184,0.4); border-radius:9px; padding:8px 12px; background:transparent; color:#cbd5e1; font-weight:700; font-size:11.5px; cursor:pointer;">Offline Cache</button>
+                        <button type="button" onclick="retryPreBootTurnstileGate()" style="flex:1; border:none; border-radius:9px; padding:8px 12px; background:linear-gradient(135deg,#059669,#34d399); color:#02140c; font-weight:800; font-size:12px; cursor:pointer;">🔄 Retry</button>
+                        <button type="button" onclick="dismissKizaBootScreen()" style="flex:1; border:1px solid rgba(167,243,208,0.35); border-radius:9px; padding:8px 12px; background:transparent; color:#d1fae5; font-weight:700; font-size:11.5px; cursor:pointer;">Offline Cache</button>
                     </div>
                 </div>
             </div>
 
-            <!-- STAGE 1: WI-FI DIAGNOSTICS & FEATURE LOADER (RUNS AFTER TURNSTILE PASSES) -->
+            <!-- STAGE 1: WI-FI DIAGNOSTICS & FEATURE LOADER -->
             <div id="kizaBootLoaderPane" style="display:none; width:100%; flex-direction:column; align-items:center; gap:12px;">
-                <div id="bootWifiBadge" style="font-size:11px; font-weight:700; padding:5px 12px; border-radius:999px; background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.4); color:#38bdf8;">
+                <div id="bootWifiBadge" style="font-size:11px; font-weight:700; padding:5px 12px; border-radius:999px; background:rgba(16,185,129,0.16); border:1px solid rgba(52,211,153,0.45); color:#34d399;">
                     📶 Diagnosing Wi-Fi &amp; network stability...
                 </div>
 
@@ -219,8 +268,8 @@
                     <div style="font-size:12px; font-weight:800; color:#fca5a5;">⚠️ Wi-Fi / Connection Issue Detected</div>
                     <div id="bootErrorMsg" style="font-size:11.5px; color:#e2e8f0; line-height:1.45;">Please check your Wi-Fi or mobile data and try again.</div>
                     <div style="display:flex; gap:8px; margin-top:2px;">
-                        <button type="button" id="bootRetryBtn" onclick="runKizaStartupBootSequence()" style="flex:1; border:none; border-radius:9px; padding:8px 12px; background:linear-gradient(135deg,#0284c7,#00f2fe); color:#041225; font-weight:800; font-size:12px; cursor:pointer;">🔄 Retry Connection</button>
-                        <button type="button" id="bootContinueOfflineBtn" onclick="dismissKizaBootScreen()" style="flex:1; border:1px solid rgba(148,163,184,0.4); border-radius:9px; padding:8px 12px; background:transparent; color:#cbd5e1; font-weight:700; font-size:11.5px; cursor:pointer;">Continue Offline</button>
+                        <button type="button" id="bootRetryBtn" onclick="runKizaStartupBootSequence()" style="flex:1; border:none; border-radius:9px; padding:8px 12px; background:linear-gradient(135deg,#059669,#34d399); color:#02140c; font-weight:800; font-size:12px; cursor:pointer;">🔄 Retry Connection</button>
+                        <button type="button" id="bootContinueOfflineBtn" onclick="dismissKizaBootScreen()" style="flex:1; border:1px solid rgba(167,243,208,0.35); border-radius:9px; padding:8px 12px; background:transparent; color:#d1fae5; font-weight:700; font-size:11.5px; cursor:pointer;">Continue Offline</button>
                     </div>
                 </div>
             </div>
@@ -231,7 +280,7 @@
     <div id="ambientAudioGlow"></div>
 
     <!-- HOLD / RIGHT-CLICK SIDEBAR CHAT MENU -->
-    <div id="chatContextMenu" style="display:none; position:fixed; z-index:999; min-width:170px; background:var(--card-bg, #0f172a); border:1.5px solid var(--accent-primary, #38bdf8); border-radius:12px; padding:6px; box-shadow:0 16px 36px rgba(0,0,0,0.45); flex-direction:column; gap:4px;">
+    <div id="chatContextMenu" style="display:none; position:fixed; z-index:999; min-width:170px; background:var(--card-bg, #0a2419); border:1.5px solid var(--accent-primary, #10b981); border-radius:12px; padding:6px; box-shadow:0 16px 36px rgba(0,0,0,0.45); flex-direction:column; gap:4px;">
         <button type="button" id="ctxPinChatBtn" class="chip-btn" style="width:100%; justify-content:flex-start; padding:7px 11px; font-size:12px;">📌 Pin Chat</button>
         <button type="button" id="ctxDeleteChatBtn" class="chip-btn" style="width:100%; justify-content:flex-start; padding:7px 11px; font-size:12px; color:var(--danger); border-color:rgba(239,68,68,0.35);">🗑️ Delete Chat</button>
     </div>
@@ -257,7 +306,7 @@
                 Your profile &amp; memory notes are AES-encrypted at rest in PostgreSQL and applied across every chat session.
             </div>
             <div style="display:grid; grid-template-columns: 2fr 1fr; gap:8px;">
-                <div><label style="font-size:11px; font-weight:600;">📧 Gmail:</label><input type="email" id="profEmailInput" placeholder="yourname@gmail.com"></div>
+                <div><label style="font-size:11px; font-weight:600;">📧 Email:</label><input type="email" id="profEmailInput" placeholder="you@example.com"></div>
                 <div><label style="font-size:11px; font-weight:600;">🎂 Age / Class:</label><input type="text" id="profAgeInput" placeholder="e.g. 14 / Class 9"></div>
             </div>
             <div><label style="font-size:11px; font-weight:600;">👤 About You:</label><input type="text" id="profBioInput" placeholder="Interests, projects, subjects..."></div>
@@ -343,7 +392,7 @@
             </div>
             <div id="sandboxDiagnosticBanner" style="display:none; font-size:11px; padding:7px 11px; border-radius:10px; background:rgba(245, 158, 11, 0.14); border:1px solid var(--warning); color:var(--warning); justify-content:space-between; align-items:center; gap:8px;">
                 <span id="sandboxDiagnosticText">⚠️ Code diagnostic notice</span>
-                <button type="button" class="send-btn" style="padding:4px 11px; font-size:10.5px; background:var(--warning); color:#000;" onclick="autoFixCurrentSandboxCode()">⚡ Fix Now</button>
+                <button type="button" class="send-btn" style="padding:4px 11px; font-size:10.5px; background:var(--warning) !important; color:#000 !important;" onclick="autoFixCurrentSandboxCode()">⚡ Fix Now</button>
             </div>
             <iframe id="codeSandboxIframe" sandbox="allow-scripts allow-modals" style="width:100%; height:64vh; border:1px solid var(--card-border); border-radius:12px; background:#ffffff;"></iframe>
         </div>
@@ -359,7 +408,7 @@
             <input type="text" id="purgeSearchInput" placeholder="🔍 Search user list..." autocomplete="off" oninput="filterPurgeUsersDropdown()">
             <select id="purgeTargetSelect"><option value="">-- Select User to Remove --</option></select>
             <input type="password" id="purgeMasterPinInput" placeholder="Enter Master Purge PIN..." maxlength="8" inputmode="numeric" autocomplete="off" style="text-align:center; letter-spacing:3px;">
-            <button type="button" class="send-btn" style="width:100%; background:var(--danger); color:#fff;" onclick="submitPurgeWithMasterPin()">🗑️ Verify PIN &amp; Remove User</button>
+            <button type="button" class="send-btn" style="width:100%; background:var(--danger) !important; color:#fff;" onclick="submitPurgeWithMasterPin()">🗑️ Verify PIN &amp; Remove User</button>
             <div id="masterOwnerSetPurgePinBox" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding-top:6px; border-top:1px dashed var(--card-border);">
                 <div style="font-size:11px; font-weight:700; color:var(--accent-primary);">👑 Master Owner: Update Purge PIN</div>
                 <div style="display:flex; gap:6px;">
@@ -486,7 +535,7 @@
             <div id="ownerUpdatePublisher" style="display:none; flex-direction:column; gap:7px; padding:11px; border-radius:12px; background:var(--bg-surface);">
                 <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">Publish New Update</div>
                 <div style="display:flex; gap:7px;">
-                    <input type="text" id="newUpdateVersion" placeholder="v12.2" style="width:100px;">
+                    <input type="text" id="newUpdateVersion" placeholder="v12.4" style="width:100px;">
                     <input type="text" id="newUpdateTitle" placeholder="Headline...">
                 </div>
                 <input type="text" id="newUpdateDesc" placeholder="Details of what changed...">
@@ -512,7 +561,7 @@
 
             <div id="setPaneGeneral" style="display:flex; flex-direction:column; gap:10px;">
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                    <div><label style="font-size:11px; font-weight:600; color:var(--text-muted);">Appearance</label><select id="themeSelect" onchange="saveSettings()"><option value="light">☀️ Light Mode</option><option value="dark">🌙 Dark Mode</option></select></div>
+                    <div><label style="font-size:11px; font-weight:600; color:var(--text-muted);">Appearance</label><select id="themeSelect" onchange="saveSettings()"><option value="light">☀️ Emerald Light</option><option value="dark">🌙 Emerald Dark</option></select></div>
                     <div><label style="font-size:11px; font-weight:600; color:var(--text-muted);">Voice Accent</label><select id="personaSelect" onchange="handlePersonaChange()"><option value="helpful" selected>🇮🇳 IN • Neural</option><option value="energetic">⚡ IN • Neerja</option><option value="normal">🇬🇧 UK • Witty</option><option value="security">🛡️ Security</option></select></div>
                     <div><label style="font-size:11px; font-weight:600; color:var(--text-muted);">Startup Voice</label><select id="voiceDefaultSelect" onchange="saveSettings()"><option value="off">Muted</option><option value="on">Speaking</option></select></div>
                     <div><label style="font-size:11px; font-weight:600; color:var(--text-muted);">Pop-up Alerts</label><select id="notifToggleSelect" onchange="saveSettings()"><option value="on">Show</option><option value="off">Silent</option></select></div>
@@ -543,7 +592,7 @@
                     <button type="button" class="chip-btn" style="padding:8px; border-color:var(--success); color:var(--success);" onclick="logoutOtherDevicesViaFaceID()">🧬 Verify Face ID to Sign Out Others</button>
                     <div style="display:flex; gap:6px;">
                         <input type="password" id="remoteLogoutPinInput" placeholder="Or enter 4–6 digit Backup PIN..." maxlength="6" inputmode="numeric" style="flex:1; text-align:center;">
-                        <button type="button" class="send-btn" style="background:var(--danger); color:#fff;" onclick="logoutOtherDevicesViaPin()">Sign Out Others</button>
+                        <button type="button" class="send-btn" style="background:var(--danger) !important; color:#fff;" onclick="logoutOtherDevicesViaPin()">Sign Out Others</button>
                     </div>
                 </div>
             </div>
@@ -608,53 +657,75 @@
         </div>
     </div>
 
-    <!-- CLEAN GMAIL-ONLY AUTH MODAL (ZERO CAPTCHA CLUTTER — VERIFIED ONCE BEFORE BOOT) -->
+    <!-- MULTI-DOMAIN EMAIL AUTH MODAL WITH SEPARATE AUTO-OTP SCREEN -->
     <div id="authModal" class="modal-overlay">
         <div class="auth-card" style="max-height:94vh; overflow-y:auto;">
             <div style="text-align:center; margin-bottom:2px;">
-                <img src="logo.jpg" alt="KIZA Logo" class="kiza-auth-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/><text x=%2260%22 y=%2270%22 font-family=%22Arial%22 font-weight=%22900%22 font-size=%2224%22 text-anchor=%22middle%22 fill=%22%2300f2fe%22>KIZA</text></svg>';">
+                <img src="logo.jpg" alt="KIZA Logo" class="kiza-auth-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><defs><linearGradient id=%22g%22 x1=%220%25%22 y1=%220%25%22 x2=%22100%25%22 y2=%22100%25%22><stop offset=%220%25%22 stop-color=%22%236ee7b7%22/><stop offset=%2250%25%22 stop-color=%22%2310b981%22/><stop offset=%22100%25%22 stop-color=%22%23047857%22/></linearGradient></defs><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22url(%23g)%22/></svg>';">
                 <h2 style="margin:0; font-size:19px;">Welcome to KIZA</h2>
-                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Gmail Verified Access • v12.2</div>
+                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Emerald Edition • v12.4</div>
             </div>
 
             <!-- Live 3D Anti-Spoof Face Scan Preview -->
-            <div id="authFaceScannerBox" style="display:none; flex-direction:column; align-items:center; gap:6px; background:#071324; border:2px solid var(--accent-glow); border-radius:14px; padding:8px;">
+            <div id="authFaceScannerBox" style="display:none; flex-direction:column; align-items:center; gap:6px; background:#04150e; border:2px solid var(--accent-glow); border-radius:14px; padding:8px;">
                 <video id="authFacePreview" autoplay playsinline muted style="width:100%; max-height:170px; object-fit:cover; border-radius:10px; transform:scaleX(-1);"></video>
-                <div id="authFacePromptText" style="font-size:11.5px; font-weight:700; color:#00f2fe; text-align:center;">🧬 Look at the camera and blink or turn your head...</div>
+                <div id="authFacePromptText" style="font-size:11.5px; font-weight:700; color:#34d399; text-align:center;">🧬 Look at the camera and blink or turn your head...</div>
             </div>
 
-            <!-- Instant One-Tap Sign in with Google -->
-            <div id="g_id_onload" data-client_id="966529845745-0tvmb131iufp9vvkk8df4h7angi4u8p8.apps.googleusercontent.com" data-callback="handleGoogleLogin" data-auto_prompt="false"></div>
-            <div style="display:flex; justify-content:center; width:100%; margin:4px 0;">
-                <div class="g_id_signin" data-type="standard" data-theme="filled_blue" data-size="large" data-width="320"></div>
-            </div>
-
-            <div style="text-align:center; font-size:10.5px; color:var(--text-muted); margin: 2px 0;">— or continue with Gmail (@gmail.com) —</div>
-            <div class="auth-tabs">
-                <button type="button" id="loginTab" class="tab-btn active" onclick="switchAuthMode('login')">Sign In</button>
-                <button type="button" id="signupTab" class="tab-btn" onclick="switchAuthMode('signup')">Create Account</button>
-            </div>
-
-            <input type="email" id="authUser" placeholder="Gmail address (example@gmail.com)..." autocomplete="email">
-            <input type="password" id="authPass" placeholder="Password...">
-
-            <!-- Extra fields shown ONLY on Create Account tab -->
-            <div id="signupPinContainer" style="display:none; flex-direction:column; gap:7px;">
-                <input type="text" id="authFullName" placeholder="Your Full Name (for display)..." autocomplete="name">
-                <div style="display:flex; gap:6px; align-items:center;">
-                    <input type="text" id="authOtpInput" placeholder="6-digit Gmail Code..." maxlength="6" inputmode="numeric" autocomplete="one-time-code" style="flex:1; text-align:center; letter-spacing:3px; font-family:'JetBrains Mono', monospace; font-weight:700;">
-                    <button type="button" id="sendOtpBtn" class="chip-btn" style="width:auto; padding:8px 12px; font-size:11.5px; border-color:var(--accent-primary); color:var(--accent-primary); white-space:nowrap;" onclick="sendGmailOtpCode()">📧 Send Code</button>
+            <!-- SCREEN 1: SIGN IN / CREATE ACCOUNT FORM -->
+            <div id="authMainPane" style="display:flex; flex-direction:column; gap:8px; width:100%;">
+                <div id="g_id_onload" data-client_id="966529845745-0tvmb131iufp9vvkk8df4h7angi4u8p8.apps.googleusercontent.com" data-callback="handleGoogleLogin" data-auto_prompt="false"></div>
+                <div style="display:flex; justify-content:center; width:100%; margin:2px 0;">
+                    <div class="g_id_signin" data-type="standard" data-theme="filled_black" data-size="large" data-width="320"></div>
                 </div>
-                <input type="password" id="authPin" placeholder="Create 4 to 6 digit Backup PIN..." maxlength="6" inputmode="numeric" autocomplete="off">
+
+                <div style="text-align:center; font-size:10.5px; color:var(--text-muted); margin: 2px 0;">— or continue with Gmail / any Email ID —</div>
+                <div class="auth-tabs">
+                    <button type="button" id="loginTab" class="tab-btn active" onclick="switchAuthMode('login')">Sign In</button>
+                    <button type="button" id="signupTab" class="tab-btn" onclick="switchAuthMode('signup')">Create Account</button>
+                </div>
+
+                <input type="email" id="authUser" placeholder="Email ID (Gmail, Outlook, Yahoo, etc.)..." autocomplete="email">
+                <input type="password" id="authPass" placeholder="Password...">
+
+                <!-- Extra fields shown ONLY on Create Account tab -->
+                <div id="signupPinContainer" style="display:none; flex-direction:column; gap:7px;">
+                    <input type="text" id="authFullName" placeholder="Your Full Name..." autocomplete="name">
+                    <input type="password" id="authPin" placeholder="Create 4 to 6 digit Backup PIN..." maxlength="6" inputmode="numeric" autocomplete="off">
+                    <div style="font-size:10.5px; color:var(--text-muted); text-align:center;">📧 Next: We verify your email is real &amp; send a 6-digit code automatically.</div>
+                </div>
+
+                <label style="font-size: 11.5px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-muted);">
+                    <input type="checkbox" id="captureFaceCheck" checked> Save profile snapshot on sign-in
+                </label>
+                <div id="authError" style="color: var(--danger); font-size: 11.5px; min-height: 15px; font-weight:600; text-align:center;"></div>
+                <button type="button" id="authSubmitBtn" class="send-btn" style="width:100%; padding:10px;" onclick="performAuth()">Sign In</button>
+                <button type="button" id="strictFaceLoginBtn" class="chip-btn" style="border-color:var(--accent-primary); color:var(--accent-primary); padding:9px;" onclick="loginWithStrictFaceID()">🧬 Unlock with 3D Face ID</button>
+                <button type="button" class="chip-btn" id="cancelAuthBtn" style="display:none;" onclick="cancelAddIdentity()">Cancel</button>
             </div>
 
-            <label style="font-size: 11.5px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-muted);">
-                <input type="checkbox" id="captureFaceCheck" checked> Save profile snapshot on sign-in
-            </label>
-            <div id="authError" style="color: var(--danger); font-size: 11.5px; min-height: 15px; font-weight:600; text-align:center;"></div>
-            <button type="button" id="authSubmitBtn" class="send-btn" style="width:100%; padding:10px;" onclick="performAuth()">Continue</button>
-            <button type="button" id="strictFaceLoginBtn" class="chip-btn" style="border-color:var(--accent-primary); color:var(--accent-primary); padding:9px;" onclick="loginWithStrictFaceID()">🧬 Unlock with 3D Face ID</button>
-            <button type="button" class="chip-btn" id="cancelAuthBtn" style="display:none;" onclick="cancelAddIdentity()">Cancel</button>
+            <!-- SCREEN 2: SEPARATE EMAIL VERIFICATION CODE SCREEN (AUTO-SENT, 40s RESEND) -->
+            <div id="authOtpScreen" style="display:none; flex-direction:column; gap:10px; width:100%; text-align:center;">
+                <div style="background:var(--bg-surface); border:1px solid var(--card-border); border-radius:12px; padding:12px;">
+                    <div style="font-size:24px; margin-bottom:4px;">📧</div>
+                    <div style="font-size:14px; font-weight:800; color:var(--accent-primary);">Verification Code Sent</div>
+                    <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px; line-height:1.45;">
+                        Enter the 6-digit code sent to<br>
+                        <b id="otpTargetEmailDisplay" style="color:var(--text-main);">your@email.com</b>
+                    </div>
+                </div>
+
+                <input type="text" id="authOtpInput" placeholder="0 0 0 0 0 0" maxlength="6" inputmode="numeric" autocomplete="one-time-code" style="text-align:center; font-size:22px; letter-spacing:8px; font-family:'JetBrains Mono', monospace; font-weight:800; padding:11px;">
+
+                <div id="otpScreenStatus" style="color: var(--accent-primary); font-size: 11.5px; min-height: 16px; font-weight:600;">Check your Inbox or Spam folder.</div>
+
+                <button type="button" id="verifyOtpConfirmBtn" class="send-btn" style="width:100%; padding:11px;" onclick="verifyOtpAndCompleteSignup()">✓ Verify &amp; Create Account</button>
+
+                <div style="display:flex; gap:8px;">
+                    <button type="button" id="sendOtpBtn" class="chip-btn" style="flex:1; padding:8px; font-size:11.5px; border-color:var(--accent-primary); color:var(--accent-primary);" onclick="sendGmailOtpCode(true)">🔄 Resend Code</button>
+                    <button type="button" class="chip-btn" style="flex:1; padding:8px; font-size:11.5px;" onclick="backToAuthMainPane()">← Edit Email</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -665,7 +736,7 @@
         <aside id="appSidebar" class="sidebar">
             <div class="sidebar-top">
                 <div class="brand-logo">
-                    <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%225%22/></svg>';">
+                    <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22%2310b981%22/></svg>';">
                     <span>KIZA</span>
                 </div>
                 <button type="button" class="icon-btn" onclick="toggleSidebarCollapse()" title="Toggle Sidebar">☰</button>
@@ -711,7 +782,7 @@
                 <div class="user-profile-Trigger" onclick="openSettings()" title="Open Settings">
                     <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
                         <img id="savedFaceImg" class="face-thumb" alt="User">
-                        <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%225%22/></svg>';">
+                        <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22%2310b981%22/></svg>';">
                         <div style="display:flex; flex-direction:column; overflow:hidden;">
                             <span id="idVal" style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Guest</span>
                             <span id="roleVal" style="font-size:9.5px; color:var(--text-muted);">Signed Out</span>
@@ -730,7 +801,7 @@
             <header class="workspace-header">
                 <div class="header-left">
                     <button type="button" class="icon-btn" onclick="toggleSidebarCollapse()" title="Menu">☰</button>
-                    <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%225%22/></svg>';">
+                    <img src="logo.jpg" alt="KIZA" class="kiza-logo-img" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22%2310b981%22/></svg>';">
                     <span style="font-weight:800; font-size:14.5px;">KIZA</span>
                     <span id="uiStatus" class="status-text">Ready</span>
                     <span id="batteryHudPill" class="battery-hud-pill" onclick="togglePowerSaverMode()">🔋 --%</span>
@@ -793,7 +864,7 @@
                         <div class="core-assembly">
                             <canvas id="orbSpectrumCanvas" width="76" height="76"></canvas>
                             <div id="orb" class="core-orb">
-                                <img src="logo.jpg" alt="KIZA Core" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><circle cx=%2260%22 cy=%2260%22 r=%2256%22 fill=%22%23071324%22 stroke=%22%2300f2fe%22 stroke-width=%224%22/></svg>';">
+                                <img src="logo.jpg" alt="KIZA Core" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><defs><linearGradient id=%22g%22 x1=%220%25%22 y1=%220%25%22 x2=%22100%25%22 y2=%22100%25%22><stop offset=%220%25%22 stop-color=%22%236ee7b7%22/><stop offset=%2250%25%22 stop-color=%22%2310b981%22/><stop offset=%22100%25%22 stop-color=%22%23047857%22/></linearGradient></defs><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22url(%23g)%22/></svg>';">
                             </div>
                         </div>
                         <h1 class="welcome-greeting">How can I help you today?</h1>
@@ -813,7 +884,7 @@
                     </div>
 
                     <div id="actionLog" class="log-box">
-                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, HD pictures &amp; videos, presentations, Word, Excel, PDFs, or working web apps. Files appear right here in chat—just prompt me to edit them!</div>
+                        <div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, photorealistic HD pictures &amp; videos, presentations, Word, Excel, PDFs, or working web apps. Files appear right here in chat—just prompt me to edit them!</div>
                     </div>
                 </div>
             </div>
@@ -867,8 +938,8 @@
         </main>
     </div>
 
-    <script src="auth.js?v=12.2"></script>
-    <script src="studio.js?v=12.2"></script>
-    <script src="app.js?v=12.2"></script>
+    <script src="auth.js?v=12.4"></script>
+    <script src="studio.js?v=12.4"></script>
+    <script src="app.js?v=12.4"></script>
 </body>
 </html>
