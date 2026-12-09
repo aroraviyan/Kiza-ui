@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.4 — MULTI-DOMAIN AUTO-OTP FLOW, RAM PAGE PASS & 30FPS TRANSITION VIDEO ENGINE
+// KIZA v12.4.1 — COMPLETE studio.js (MULTI-DOMAIN AUTO-OTP, 30FPS TRANSITION VIDEO & INLINE FILES)
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -26,7 +26,6 @@ let kizaOtpCooldownTimer = null;
 function isValidEmailAddress(emailStr) {
     return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(emailStr || "").trim());
 }
-// Backward-compatible alias
 function isValidGmailAddress(emailStr) {
     return isValidEmailAddress(emailStr);
 }
@@ -119,7 +118,15 @@ async function sendGmailOtpCode(isResend = false) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email, page_gate_token: window.__kizaPageGateToken })
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = null;
+        try {
+            data = JSON.parse(rawText);
+        } catch (parseErr) {
+            if (isResend && resendBtn) { resendBtn.disabled = false; resendBtn.innerText = "🔄 Resend Code"; }
+            setFeedback(`Server HTTP ${res.status}: ${rawText.slice(0, 140) || "Backend restarting — try again in a moment."}`, true);
+            return { ok: false };
+        }
 
         if (data && data.gate_expired) {
             window.__kizaPageGateToken = "";
@@ -154,7 +161,7 @@ async function sendGmailOtpCode(isResend = false) {
         }
     } catch (e) {
         if (isResend && resendBtn) { resendBtn.disabled = false; resendBtn.innerText = "🔄 Resend Code"; }
-        setFeedback("Server error verifying email. Please try again.", true);
+        setFeedback(`Network error verifying email: ${e?.message || "Check Wi-Fi and try again."}`, true);
         return { ok: false };
     }
 }
@@ -192,7 +199,6 @@ async function verifyOtpAndCompleteSignup() {
     const rawFetch = window.fetch.bind(window);
     window.__kizaRawFetch = rawFetch;
 
-    // Wrap auth.js switchAuthMode so switching tabs always returns cleanly to Screen 1
     if (typeof window.switchAuthMode === "function") {
         const origSwitch = window.switchAuthMode;
         window.switchAuthMode = function(mode) {
@@ -203,7 +209,6 @@ async function verifyOtpAndCompleteSignup() {
         };
     }
 
-    // Wrap auth.js performAuth so Create Account verifies real email -> auto-sends OTP -> opens Screen 2
     if (typeof window.performAuth === "function") {
         window.__kizaOrigPerformAuth = window.performAuth;
         window.performAuth = async function() {
@@ -244,7 +249,6 @@ async function verifyOtpAndCompleteSignup() {
         };
     }
 
-    // Intercept /api/auth and /api/google_auth to attach RAM Page Pass + OTP + Full Name
     window.fetch = async function(input, init) {
         const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
         const isAuthCall = urlStr.includes("/api/auth") && !urlStr.includes("/api/auth/send_otp");
@@ -582,7 +586,6 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls, onProgress = nul
             const mode = shotIdx % 3;
 
             if (mode === 0) {
-                // Transition 1: Whip-Pan Directional Slide + Glowing Speed Seam
                 drawCoverShot(imgs[shotIdx], prog, shotIdx, -u * W, 0, 1 + u * 0.05, 1);
                 drawCoverShot(imgs[nextIdx], 0, nextIdx, (1 - u) * W, 0, 1.05 - u * 0.05, 1);
                 const seamX = W * (1 - u);
@@ -593,7 +596,6 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls, onProgress = nul
                 ctx.fillStyle = streak;
                 ctx.fillRect(seamX - 65, 0, 130, H);
             } else if (mode === 1) {
-                // Transition 2: Zoom-Burst Impact Flash
                 if (rawU < 0.5) {
                     drawCoverShot(imgs[shotIdx], prog, shotIdx, 0, 0, 1 + easeInOut(rawU * 2) * 0.22, 1);
                 } else {
@@ -602,7 +604,6 @@ async function synthesizeCinematicWebmFromFrames(frameDataUrls, onProgress = nul
                 ctx.fillStyle = `rgba(236, 253, 245, ${Math.sin(rawU * Math.PI) * 0.72})`;
                 ctx.fillRect(0, 0, W, H);
             } else {
-                // Transition 3: Diagonal Cinematic Light-Edge Wipe
                 drawCoverShot(imgs[shotIdx], prog, shotIdx);
                 const cutX = (W + 220) * u - 110;
                 ctx.save();
@@ -775,7 +776,6 @@ async function generateAndRenderFreeVideoCard(promptStr, framesArray = null, isF
     if (!isBackground) logBox.scrollTop = logBox.scrollHeight;
 }
 
-// === END OF PART 2 OF 8 (studio.js TOP HALF) — PASTE PART 3 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 4. DOCUMENT SANITIZER, TOPIC PARSER & MULTI-FILE ATTACHMENTS
 // ==========================================================
