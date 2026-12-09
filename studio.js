@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.4.1 — COMPLETE studio.js (MULTI-DOMAIN AUTO-OTP, 30FPS TRANSITION VIDEO & INLINE FILES)
+// KIZA v12.4.2 — COMPLETE studio.js (STRICT OWNER LOCK, MULTI-DOMAIN AUTO-OTP, 30FPS VIDEO & INLINE FILES)
 // ==========================================================
 let attachedImageBase64 = null;
 let attachedImageName = "";
@@ -198,6 +198,17 @@ async function verifyOtpAndCompleteSignup() {
 (function initMultiDomainAuthAndOtpController() {
     const rawFetch = window.fetch.bind(window);
     window.__kizaRawFetch = rawFetch;
+
+    // Lock Master Owner UI strictly to the real DB owner ID/role — never display names
+    window.isMasterOwnerUser = function(name) {
+        const s = String(name || "").trim().toLowerCase();
+        if (s === "viyan_arora_owner") return true;
+        if (typeof currentUser !== "undefined" && name === currentUser) {
+            return String(typeof currentDBUser !== "undefined" ? currentDBUser : "").toLowerCase() === "viyan_arora_owner"
+                || String(typeof currentRole !== "undefined" ? currentRole : "").toUpperCase() === "MASTER OWNER";
+        }
+        return false;
+    };
 
     if (typeof window.switchAuthMode === "function") {
         const origSwitch = window.switchAuthMode;
