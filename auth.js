@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v11.5 — AUTH, 3D ANTI-SPOOF FACE 2FA, PIN FALLBACK & IDLE LOCK
+// KIZA v12.4.4 — AUTH, STRICT DB-ID ACCOUNT SWITCHER, 3D ANTI-SPOOF FACE 2FA & IDLE LOCK
 // ==========================================================
 const SERVER_URL = "https://kiza-brain.onrender.com";
 const WS_URL = "wss://kiza-brain.onrender.com/api/ws";
@@ -80,16 +80,43 @@ function safeSetItem(key, value) {
     }
 }
 
-let storedProfiles = safeGetJSON('kiza_profiles', []);
+function getProfileUniqueId(prof) {
+    if (!prof) return "";
+    const raw = prof.db_username || prof.dbUser || prof.email || prof.username || "";
+    return String(raw).trim().toLowerCase();
+}
+
+let storedProfiles = (function loadAndDedupeProfiles() {
+    const rawList = safeGetJSON('kiza_profiles', []);
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Map();
+    rawList.forEach(p => {
+        if (!p || (!p.db_username && !p.username)) return;
+        const uid = getProfileUniqueId(p);
+        if (!uid) return;
+        const prev = seen.get(uid);
+        if (!prev || (!prev.session_sig && p.session_sig)) {
+            seen.set(uid, p);
+        }
+    });
+    return Array.from(seen.values());
+})();
+
 let userSettings = safeGetJSON('kiza_settings', { theme: 'light', voiceDefault: 'off', showNotifs: 'on', sfx: 'on' });
 
 function generateSessionId() {
     return 'sess_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
 }
 
+// Strict Master Owner check: ONLY viyan_arora_owner DB ID (never display names)
 function isMasterOwnerUser(nameStr) {
     if (!nameStr) return false;
-    return String(nameStr).toLowerCase().trim().includes("viyan");
+    const s = String(nameStr).toLowerCase().trim();
+    if (s === "viyan_arora_owner") return true;
+    if (nameStr === currentUser && currentUser !== "Guest") {
+        return String(currentDBUser || "").toLowerCase().trim() === "viyan_arora_owner";
+    }
+    return false;
 }
 
 function cleanDisplayNameOnly(nameStr) {
@@ -99,10 +126,10 @@ function cleanDisplayNameOnly(nameStr) {
         .trim();
 }
 
-function formatCleanRole(roleStr, usernameHint = "") {
-    if (isMasterOwnerUser(usernameHint)) return "MASTER OWNER";
+function formatCleanRole(roleStr, dbUserHint = "") {
+    if (String(dbUserHint || "").toLowerCase().trim() === "viyan_arora_owner") return "MASTER OWNER";
     const r = String(roleStr || "USER").toUpperCase().split("/")[0].trim();
-    if (r.includes("MASTER")) return isMasterOwnerUser(usernameHint) ? "MASTER OWNER" : "OWNER";
+    if (r.includes("MASTER")) return "USER";
     if (r.includes("OWNER")) return "OWNER";
     if (r.includes("MOD")) return "MODERATOR";
     if (r.includes("ADMIN")) return "ADMIN";
@@ -110,9 +137,9 @@ function formatCleanRole(roleStr, usernameHint = "") {
     return "USER";
 }
 
-function computeRankNumber(roleStr, usernameHint = "") {
-    if (isMasterOwnerUser(usernameHint)) return 1;
-    const cleanR = formatCleanRole(roleStr, usernameHint);
+function computeRankNumber(roleStr, dbUserHint = "") {
+    if (String(dbUserHint || "").toLowerCase().trim() === "viyan_arora_owner") return 1;
+    const cleanR = formatCleanRole(roleStr, dbUserHint);
     if (cleanR === "MASTER OWNER") return 1;
     if (cleanR === "OWNER") return 2;
     if (cleanR === "MODERATOR") return 3;
@@ -123,7 +150,7 @@ function computeRankNumber(roleStr, usernameHint = "") {
 function resolveDBUser(nameStr) {
     if (!nameStr || nameStr === "undefined") return "guest";
     let d = String(nameStr).toLowerCase().trim();
-    if (d.includes("viyan")) return "viyan_arora_owner";
+    if (d === "viyan_arora_owner") return "viyan_arora_owner";
     if (d === "admin1" || d.startsWith("admin1 ")) return "admin1";
     if (d === "mod1" || d.startsWith("mod1 ")) return "mod1";
     return d.replace(/\s*\((master owner|owner|admin|mod|moderator|user|you)\)/gi, "").trim();
@@ -205,7 +232,7 @@ function resetIdleLockTimer() {
             init = { ...init, headers };
         }
         const res = await origFetch(input, init);
-        const isPublicRoute = /\/api\/(auth|google_auth|verify_session|biometrics\/login|biometrics\/verify_challenge|verify_pin|updates)|\/health/.test(url);
+        const isPublicRoute = /\/api\/(gate\/verify|auth|auth\/send_otp|google_auth|verify_session|biometrics\/login|biometrics\/verify_challenge|verify_pin|updates)|\/health/.test(url);
         if (url.startsWith(SERVER_URL) && res.status === 401 && !isPublicRoute && typeof forceLogout === "function") {
             forceLogout();
         }
@@ -554,7 +581,7 @@ async function loginWithStrictFaceID() {
     const username = document.getElementById("authUser").value.trim();
     if (!username) {
         errBox.style.color = "var(--danger)";
-        errBox.innerText = "Type your Username first, then tap Unlock with 3D Face ID.";
+        errBox.innerText = "Type your Email ID first, then tap Unlock with 3D Face ID.";
         return;
     }
     if (faceBtn) { faceBtn.disabled = true; faceBtn.innerText = "🧬 Scanning 3D Face..."; }
@@ -600,7 +627,7 @@ async function loginWithStrictFaceID() {
         errBox.style.color = "var(--danger)";
         errBox.innerText = e.message || "Biometric scan failed.";
     } finally {
-        if (faceBtn) { faceBtn.disabled = false; faceBtn.innerText = "🧬 Unlock with 3D Anti-Spoof Face ID"; }
+        if (faceBtn) { faceBtn.disabled = false; faceBtn.innerText = "🧬 Unlock with 3D Face ID"; }
     }
 }
 
@@ -892,7 +919,7 @@ async function submitPinGate() {
 }
 
 // ==========================================================
-// CLEAN 4-TAB SETTINGS PANEL & SAVED ACCOUNTS
+// CLEAN 4-TAB SETTINGS PANEL & DB-ID KEYED SAVED ACCOUNTS
 // ==========================================================
 function switchSettingsTab(tabName) {
     const map = { general: 'General', security: 'Security', activity: 'Activity', accounts: 'Accounts' };
@@ -959,15 +986,31 @@ function renderProfileList() {
         list.innerHTML = "<div style='font-size:12px; text-align:center; color:var(--text-muted);'>No saved accounts.</div>";
         return;
     }
+
+    const activeUid = getProfileUniqueId({ db_username: currentDBUser });
     storedProfiles.forEach((prof, idx) => {
+        const profUid = getProfileUniqueId(prof);
+        const isCurrent = Boolean(activeUid && activeUid !== "guest" && profUid === activeUid);
+        const cleanRole = formatCleanRole(prof.role, profUid);
+        const rankNum = computeRankNumber(cleanRole, profUid);
+        const idLabel = (profUid === "viyan_arora_owner") ? "Master Owner ID" : profUid;
+
         let div = document.createElement('div');
         div.className = "profile-list-item";
-        let isCurrent = (prof.username === currentUser);
+        div.style.cssText = `display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid ${isCurrent ? 'var(--accent-primary)' : 'var(--card-border)'};`;
         div.innerHTML = `
-            <span style="font-weight:700; font-size:12.5px;">${escapeHtml(cleanDisplayNameOnly(prof.username))} ${isCurrent ? "<span style='color:var(--success); font-size:11px;'>(Active)</span>" : ""}</span>
-            <div style="display:flex; gap:6px;">
-                ${!isCurrent ? `<button class="chip-btn" style="padding:4px 11px; width:auto;" onclick="switchToProfile(${idx})">Switch</button>` : ''}
-                <button class="chip-btn" style="color:var(--danger); padding:4px 10px; width:auto;" onclick="removeProfile(${idx})">✕</button>
+            <div style="overflow:hidden; min-width:0;">
+                <div style="font-weight:700; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    ${escapeHtml(cleanDisplayNameOnly(prof.username))}
+                    ${isCurrent ? "<span style='color:var(--success); font-size:11px; margin-left:4px;'>● Active</span>" : ""}
+                </div>
+                <div style="font-size:10.5px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    ${escapeHtml(idLabel)} • Rank ${rankNum} • ${escapeHtml(cleanRole)}
+                </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+                ${!isCurrent ? `<button type="button" class="chip-btn" style="padding:4px 11px; width:auto;" onclick="switchToProfile(${idx})">Switch</button>` : ''}
+                <button type="button" class="chip-btn" style="color:var(--danger); padding:4px 10px; width:auto;" onclick="removeProfile(${idx})">✕</button>
             </div>
         `;
         list.appendChild(div);
@@ -975,46 +1018,74 @@ function renderProfileList() {
 }
 
 function saveCurrentProfileToStorage(username, db_username, role, face_id, sessionSig = null) {
-    let safeDB = db_username || resolveDBUser(username);
-    let existing = storedProfiles.find(p => p.username === username);
+    const safeDB = String(db_username || resolveDBUser(username)).trim().toLowerCase();
+    if (!safeDB || safeDB === "guest") return;
+    const cleanRole = formatCleanRole(role, safeDB);
+    const rankNum = computeRankNumber(cleanRole, safeDB);
+
+    let existing = storedProfiles.find(p => getProfileUniqueId(p) === safeDB);
     if (existing) {
-        existing.role = role;
+        existing.username = username;
         existing.db_username = safeDB;
+        existing.role = cleanRole;
+        existing.rank_num = rankNum;
         if (face_id) existing.face_id = face_id;
         if (sessionSig) existing.session_sig = sessionSig;
     } else {
-        storedProfiles.push({ username, db_username: safeDB, role, face_id, session_sig: sessionSig || currentSessionSig });
+        storedProfiles.push({
+            username,
+            db_username: safeDB,
+            role: cleanRole,
+            rank_num: rankNum,
+            face_id,
+            session_sig: sessionSig || currentSessionSig
+        });
     }
     safeSetItem('kiza_profiles', JSON.stringify(storedProfiles));
 }
 
 function removeProfile(idx) {
     let prof = storedProfiles[idx];
+    const removedUid = getProfileUniqueId(prof);
+    const activeUid = getProfileUniqueId({ db_username: currentDBUser });
     storedProfiles.splice(idx, 1);
     safeSetItem('kiza_profiles', JSON.stringify(storedProfiles));
-    if (prof && prof.username === currentUser) logoutUser();
+    if (removedUid && removedUid === activeUid) logoutUser();
     else renderProfileList();
 }
 
 async function switchToProfile(idx) {
     let prof = storedProfiles[idx];
     closeSettings();
+    const safeDB = getProfileUniqueId(prof);
+    const prefillId = safeDB.includes("@") ? safeDB : "";
     if (!prof || !prof.session_sig) {
         addIdentity();
-        if (prof) document.getElementById('authUser').value = prof.username;
-        showNotification("Sign In Required", "Verify password or 3D Face ID to switch accounts securely.", false, { skipStore: true });
+        if (prefillId) document.getElementById('authUser').value = prefillId;
+        showNotification("Sign In Required", "Verify password, Google, or 3D Face ID to switch accounts securely.", false, { skipStore: true });
         return;
     }
-    const safeDB = prof.db_username || resolveDBUser(prof.username);
     const savedTokVer = parseInt(localStorage.getItem(getTokenVerStorageKey(safeDB)) || "1", 10) || 1;
-    const verified = await verifySessionWithServer(prof.username, savedTokVer, prof.session_sig);
+    const verified = await verifySessionWithServer(safeDB, savedTokVer, prof.session_sig);
     if (!verified) {
         addIdentity();
-        document.getElementById('authUser').value = prof.username;
-        showNotification("Session Expired", "Enter password or 3D Face ID to re-verify.", true, { skipStore: true });
+        if (prefillId) document.getElementById('authUser').value = prefillId;
+        showNotification("Session Expired", "Enter password, Google, or 3D Face ID to re-verify.", true, { skipStore: true });
         return;
     }
-    completeLoginAfterVerification(verified.username, verified.db_username, verified.role, prof.face_id, false, "", null, verified.token_version, verified.session_sig, Boolean(verified.has_face_embedding), Boolean(verified.require_face_on_login));
+    completeLoginAfterVerification(
+        cleanDisplayNameOnly(verified.username),
+        verified.db_username,
+        verified.role,
+        prof.face_id,
+        false,
+        "",
+        null,
+        verified.token_version,
+        verified.session_sig,
+        Boolean(verified.has_face_embedding),
+        Boolean(verified.require_face_on_login)
+    );
 }
 
 function addIdentity() {
@@ -1036,11 +1107,13 @@ function switchAuthMode(mode) {
     document.getElementById('signupTab').classList.toggle('active', mode === 'signup');
     document.getElementById('signupPinContainer').style.display = mode === 'signup' ? 'flex' : 'none';
     document.getElementById('authError').innerText = "";
+    const submitBtn = document.getElementById('authSubmitBtn');
+    if (submitBtn) submitBtn.innerText = mode === 'signup' ? 'Continue & Send Code' : 'Sign In';
 }
 
 function applyRoleUI(roleStr) {
-    currentRole = formatCleanRole(roleStr, currentUser);
-    currentRankNum = computeRankNumber(currentRole, currentUser);
+    currentRole = formatCleanRole(roleStr, currentDBUser);
+    currentRankNum = computeRankNumber(currentRole, currentDBUser);
     safeSetItem('kiza_role', currentRole);
     saveCurrentProfileToStorage(currentUser, currentDBUser, currentRole, localStorage.getItem('kiza_face'), currentSessionSig);
     document.getElementById('roleVal').innerText = `Rank ${currentRankNum} • ${currentRole}`;
@@ -1056,7 +1129,7 @@ function applyRoleUI(roleStr) {
 function completeLoginAfterVerification(username, db_username, role, face_id, playGreeting = true, replyMsg = "", audioBase64 = null, tokenVersion = 1, sessionSig = "", hasFaceEmbed = false, reqFaceOnLogin = false) {
     lastLoginTimestamp = Date.now();
     currentUser = username || "Guest";
-    currentDBUser = (db_username && db_username !== "undefined") ? db_username : resolveDBUser(currentUser);
+    currentDBUser = (db_username && db_username !== "undefined") ? String(db_username).trim().toLowerCase() : resolveDBUser(currentUser);
     currentTokenVersion = tokenVersion || 1;
     currentSessionSig = sessionSig || "";
     currentSessionId = generateSessionId();
@@ -1070,6 +1143,7 @@ function completeLoginAfterVerification(username, db_username, role, face_id, pl
     safeSetItem(getSessionSigStorageKey(currentDBUser), currentSessionSig);
     safeSetItem(getTokenVerStorageKey(currentDBUser), String(currentTokenVersion));
     if (face_id) safeSetItem('kiza_face', face_id);
+    else localStorage.removeItem('kiza_face');
 
     applyRoleUI(role);
     syncStrictFaceToggleUI(hasFaceEmbed, reqFaceOnLogin);
@@ -1097,7 +1171,7 @@ function completeLoginAfterVerification(username, db_username, role, face_id, pl
         showNotification("Welcome", replyMsg, false, { skipStore: true });
         if (audioBase64) playKizaAudio(audioBase64, replyMsg);
     }
-    document.getElementById('actionLog').innerHTML = '<div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, bullet points, 3-paragraph answers, working web apps, native Word (.docx), multi-sheet Excel (.xlsx), or Movie Theater PDFs!</div>';
+    document.getElementById('actionLog').innerHTML = '<div>> <b>[KIZA]:</b> Hi! Ask me in English, Hindi, or Punjabi—for live news, photorealistic HD pictures &amp; videos, presentations, Word, Excel, PDFs, or working web apps. Files appear right here in chat—just prompt me to edit them!</div>';
     checkAndRenderLiveCallMinutes();
     initWebSocket();
     resetIdleLockTimer();
@@ -1186,7 +1260,6 @@ async function handleGoogleLogin(response) {
             showNotification("Access Denied", data.message || "Access Denied", true);
             return;
         }
-        // MANDATORY 3D FACE SCAN 2FA AFTER GOOGLE SIGN-IN (WITH BACKUP PIN FALLBACK)
         if (data.require_face_challenge && data.face_challenge_token) {
             await runMandatoryFaceLoginChallenge(data.face_challenge_token, data.username);
             return;
@@ -1220,7 +1293,7 @@ async function performAuth() {
 
     if (!username || !password) {
         errBox.style.color = "var(--danger)";
-        errBox.innerText = "Please enter both Username and Password.";
+        errBox.innerText = "Please enter both Email ID and Password.";
         return;
     }
     if (authMode === "signup" && !/^\d{4,6}$/.test(pinInput)) {
@@ -1255,7 +1328,6 @@ async function performAuth() {
             showNotification("Access Denied", data.message || "Invalid credentials.", true);
             return;
         }
-        // MANDATORY 3D FACE SCAN 2FA AFTER PASSWORD SIGN-IN (WITH BACKUP PIN FALLBACK)
         if (data.require_face_challenge && data.face_challenge_token) {
             await runMandatoryFaceLoginChallenge(data.face_challenge_token, data.username);
             return;
@@ -1280,6 +1352,9 @@ async function performAuth() {
         errBox.style.color = "var(--danger)";
         errBox.innerText = `Sign-In Error: ${err.message}`;
     } finally {
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.innerText = "Continue"; }
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerText = authMode === 'signup' ? 'Continue & Send Code' : 'Sign In';
+        }
     }
 }
