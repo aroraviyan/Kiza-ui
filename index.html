@@ -17,11 +17,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=12.4">
+    <link rel="stylesheet" href="style.css?v=12.4.3">
 
     <style>
         /* ==========================================================
-           KIZA v12.4 — EMERALD GREEN THEME (LIGHT & DARK)
+           KIZA v12.4.3 — EMERALD GREEN THEME (LIGHT & DARK)
            ========================================================== */
         :root {
             --accent-primary: #059669 !important;
@@ -207,7 +207,7 @@
             </div>
 
             <div>
-                <div style="font-size:21px; font-weight:800; letter-spacing:1.4px; color:#ecfdf5;">KIZA <span style="color:#34d399;">v12.4</span></div>
+                <div style="font-size:21px; font-weight:800; letter-spacing:1.4px; color:#ecfdf5;">KIZA <span style="color:#34d399;">v12.4.3</span></div>
                 <div id="bootStatusText" style="font-size:12px; color:#a7f3d0; margin-top:3px;">Complete human verification to boot KIZA</div>
             </div>
 
@@ -535,7 +535,7 @@
             <div id="ownerUpdatePublisher" style="display:none; flex-direction:column; gap:7px; padding:11px; border-radius:12px; background:var(--bg-surface);">
                 <div style="font-size:11.5px; font-weight:700; color:var(--accent-primary);">Publish New Update</div>
                 <div style="display:flex; gap:7px;">
-                    <input type="text" id="newUpdateVersion" placeholder="v12.4" style="width:100px;">
+                    <input type="text" id="newUpdateVersion" placeholder="v12.4.3" style="width:100px;">
                     <input type="text" id="newUpdateTitle" placeholder="Headline...">
                 </div>
                 <input type="text" id="newUpdateDesc" placeholder="Details of what changed...">
@@ -663,7 +663,7 @@
             <div style="text-align:center; margin-bottom:2px;">
                 <img src="logo.jpg" alt="KIZA Logo" class="kiza-auth-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22><rect width=%22120%22 height=%22120%22 rx=%2260%22 fill=%22%2304150e%22/><defs><linearGradient id=%22g%22 x1=%220%25%22 y1=%220%25%22 x2=%22100%25%22 y2=%22100%25%22><stop offset=%220%25%22 stop-color=%22%236ee7b7%22/><stop offset=%2250%25%22 stop-color=%22%2310b981%22/><stop offset=%22100%25%22 stop-color=%22%23047857%22/></linearGradient></defs><path d=%22M60 12 C62 42 78 58 108 60 C78 62 62 78 60 108 C58 78 42 62 12 60 C42 58 58 42 60 12 Z%22 fill=%22url(%23g)%22/></svg>';">
                 <h2 style="margin:0; font-size:19px;">Welcome to KIZA</h2>
-                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Emerald Edition • v12.4</div>
+                <div style="font-size:11px; font-weight:600; color:var(--accent-primary); margin-top:2px;">Emerald Edition • v12.4.3</div>
             </div>
 
             <!-- Live 3D Anti-Spoof Face Scan Preview -->
@@ -938,8 +938,40 @@
         </main>
     </div>
 
-    <script src="auth.js?v=12.4"></script>
-    <script src="studio.js?v=12.4"></script>
-    <script src="app.js?v=12.4"></script>
+    <script src="auth.js?v=12.4.3"></script>
+    <script src="studio.js?v=12.4.3"></script>
+    <script>
+        // Strict v12.4.3 Frontend Owner Lock: override legacy auth.js name-based elevation
+        window.isMasterOwnerUser = function(name) {
+            const s = String(name || "").trim().toLowerCase();
+            if (s === "viyan_arora_owner") return true;
+            if (typeof currentUser !== "undefined" && name === currentUser) {
+                return String(typeof currentDBUser !== "undefined" ? currentDBUser : "").toLowerCase() === "viyan_arora_owner"
+                    || String(typeof currentRole !== "undefined" ? currentRole : "").toUpperCase() === "MASTER OWNER";
+            }
+            return false;
+        };
+        window.resolveDBUser = function(name) {
+            const s = String(name || "").trim().toLowerCase();
+            if (!s) return "guest";
+            if (s === "viyan_arora_owner") return "viyan_arora_owner";
+            return s.replace(/\s*\((?:master\s+)?owner\)\s*/gi, '').trim();
+        };
+        window.computeRankNumber = function(roleStr, usernameHint) {
+            if (String(usernameHint || "").trim().toLowerCase() === "viyan_arora_owner") return 1;
+            const r = String(roleStr || "").toUpperCase();
+            if (r.includes("MASTER")) return 1;
+            if (r.includes("OWNER")) return 2;
+            if (r.includes("MOD")) return 3;
+            if (r.includes("ADMIN")) return 4;
+            return 5;
+        };
+        window.formatCleanRole = function(roleStr, usernameHint) {
+            if (String(usernameHint || "").trim().toLowerCase() === "viyan_arora_owner") return "MASTER OWNER";
+            const r = String(roleStr || "USER").split("/")[0].trim().toUpperCase();
+            return (r === "OPERATIVE" || !r) ? "USER" : r;
+        };
+    </script>
+    <script src="app.js?v=12.4.3"></script>
 </body>
 </html>
