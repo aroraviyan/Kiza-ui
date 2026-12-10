@@ -1,14 +1,15 @@
 // ==========================================================
-// KIZA v12.4 — EMERALD EDITION: TURNSTILE GATE, 3-TIER WI-FI BOOT & MULTI-CHAT
+// KIZA v12.4.5 — EMERALD EDITION: INSTANT REFRESH PAGE PASS, 3-TIER WI-FI BOOT & MULTI-CHAT
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
 // ==========================================================
-// 0. STAGE 0 (CLOUDFLARE TURNSTILE) & STAGE 1 (3-TIER WI-FI BOOT LOADER)
+// 0. STAGE 0 (CLOUDFLARE TURNSTILE + 60-MIN SESSION PASS) & STAGE 1 (3-TIER WI-FI BOOT)
 // ==========================================================
 const KIZA_TURNSTILE_SITEKEY = "0x4AAAAAAGf44ty6rwzRXcuA";
+const KIZA_PAGE_GATE_STORAGE_KEY = "kiza_page_gate_v12";
 let kizaTurnstileWidgetId = null;
 let kizaTurnstileWatchdog = null;
 let kizaBootRunning = false;
@@ -17,6 +18,33 @@ let kizaHasBootedOnce = false;
 
 function getRawFetchFn() {
     return (typeof window.__kizaRawFetch === "function") ? window.__kizaRawFetch : window.fetch.bind(window);
+}
+
+function savePageGateToken(token, expiresAtSec = 0) {
+    if (!token) return;
+    window.__kizaPageGateToken = token;
+    try {
+        const expMs = expiresAtSec ? (Number(expiresAtSec) * 1000) : (Date.now() + 55 * 60 * 1000);
+        sessionStorage.setItem(KIZA_PAGE_GATE_STORAGE_KEY, JSON.stringify({ token, exp: expMs }));
+    } catch (e) {}
+}
+
+function getSavedPageGateToken() {
+    try {
+        const raw = sessionStorage.getItem(KIZA_PAGE_GATE_STORAGE_KEY);
+        if (!raw) return "";
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.token && Number(parsed.exp || 0) > Date.now() + 30000) {
+            return String(parsed.token);
+        }
+        sessionStorage.removeItem(KIZA_PAGE_GATE_STORAGE_KEY);
+    } catch (e) {}
+    return "";
+}
+
+function clearSavedPageGateToken() {
+    window.__kizaPageGateToken = "";
+    try { sessionStorage.removeItem(KIZA_PAGE_GATE_STORAGE_KEY); } catch (e) {}
 }
 
 function setPreBootStatus(text, color = "#34d399") {
@@ -48,7 +76,18 @@ function clearTurnstileWatchdog() {
     }
 }
 
+function bootKizaOnPageLoad() {
+    const cachedPass = getSavedPageGateToken();
+    if (cachedPass) {
+        window.__kizaPageGateToken = cachedPass;
+        runKizaStartupBootSequence(true);
+        return;
+    }
+    openPreBootTurnstileGate("Complete human verification to boot KIZA");
+}
+
 function openPreBootTurnstileGate(reasonText = "Complete human verification to boot KIZA") {
+    clearSavedPageGateToken();
     const screen = document.getElementById('kizaBootScreen');
     const prePane = document.getElementById('kizaPreBootPane');
     const bootPane = document.getElementById('kizaBootLoaderPane');
@@ -122,7 +161,7 @@ function mountOrResetPreBootTurnstile() {
                 appearance: "always",
                 callback: (cfToken) => handlePreBootTurnstileSuccess(cfToken),
                 "expired-callback": () => {
-                    window.__kizaPageGateToken = "";
+                    clearSavedPageGateToken();
                     setPreBootStatus("Verification expired — tap Retry to verify again.", "#fbbf24");
                 },
                 "error-callback": () => {
@@ -160,9 +199,9 @@ function mountOrResetPreBootTurnstile() {
             );
             return;
         }
-        kizaTurnstileWatchdog = setTimeout(pollTurnstile, 180);
+        kizaTurnstileWatchdog = setTimeout(pollTurnstile, 160);
     };
-    kizaTurnstileWatchdog = setTimeout(pollTurnstile, 180);
+    kizaTurnstileWatchdog = setTimeout(pollTurnstile, 160);
 }
 
 async function handlePreBootTurnstileSuccess(cfToken) {
@@ -195,11 +234,11 @@ async function handlePreBootTurnstileSuccess(cfToken) {
         }
 
         if (data && data.success && data.page_gate_token) {
-            window.__kizaPageGateToken = data.page_gate_token;
+            savePageGateToken(data.page_gate_token, data.expires_at);
             setPreBootStatus("✓ Page Pass Active! Launching KIZA...", "#34d399");
 
             if (kizaHasBootedOnce) {
-                setTimeout(() => dismissKizaBootScreen(), 250);
+                setTimeout(() => dismissKizaBootScreen(), 180);
                 return;
             }
 
@@ -207,9 +246,9 @@ async function handlePreBootTurnstileSuccess(cfToken) {
             const bootPane = document.getElementById('kizaBootLoaderPane');
             if (prePane) prePane.style.display = "none";
             if (bootPane) bootPane.style.display = "flex";
-            await runKizaStartupBootSequence();
+            await runKizaStartupBootSequence(false);
         } else {
-            window.__kizaPageGateToken = "";
+            clearSavedPageGateToken();
             setPreBootStatus(data?.message || "Verification rejected — tap Retry.", "#f87171");
             showPreBootError(
                 "🛡️ Verification Rejected",
@@ -217,7 +256,7 @@ async function handlePreBootTurnstileSuccess(cfToken) {
             );
         }
     } catch (e) {
-        window.__kizaPageGateToken = "";
+        clearSavedPageGateToken();
         setPreBootStatus("Could not reach KIZA server to issue Page Pass.", "#f87171");
         showPreBootError(
             "⚠️ Wi-Fi / Server Connection Issue",
@@ -300,7 +339,7 @@ async function fetchHealthWithTimeout(timeoutMs = 16000) {
     }
 }
 
-async function runKizaStartupBootSequence() {
+async function runKizaStartupBootSequence(isFastRefresh = false) {
     if (kizaBootRunning) return;
     kizaBootRunning = true;
 
@@ -318,8 +357,8 @@ async function runKizaStartupBootSequence() {
     setBootStepState('bootStepServer', '', 'Waiting');
     setBootStepState('bootStepEngines', '', 'Waiting');
     setBootStepState('bootStepSecurity', '', 'Waiting');
-    setBootProgress(14, "Running 3-tier Wi-Fi & network diagnostics...");
-    setBootWifiBadge("📶 Checking Wi-Fi signal & speed...", "info");
+    setBootProgress(18, isFastRefresh ? "Page Pass active — fast-reconnecting KIZA..." : "Running 3-tier Wi-Fi & network diagnostics...");
+    setBootWifiBadge(isFastRefresh ? "⚡ Page Pass Active — Fast Boot" : "📶 Checking Wi-Fi signal & speed...", "info");
 
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
     const effType = conn?.effectiveType ? String(conn.effectiveType).toUpperCase() : "";
@@ -336,16 +375,36 @@ async function runKizaStartupBootSequence() {
         return;
     }
 
-    setBootProgress(34, "Probing KIZA Brain latency & packet stability...");
-    setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Probe 1/2');
+    const savedUser = localStorage.getItem('kiza_user');
+    const savedDB = localStorage.getItem('kiza_db');
+    const savedFace = localStorage.getItem('kiza_face');
+    const safeDB = (savedDB && savedDB !== "undefined") ? savedDB : resolveDBUser(savedUser || "");
+    const savedSig = localStorage.getItem('kiza_sig') || localStorage.getItem(getSessionSigStorageKey(safeDB));
+    const savedTokVer = parseInt(localStorage.getItem(getTokenVerStorageKey(safeDB)) || "1", 10) || 1;
 
-    let probe1 = await fetchHealthWithTimeout(16000);
+    setBootProgress(38, isFastRefresh ? "Syncing KIZA Brain & saved session..." : "Probing KIZA Brain latency & packet stability...");
+    setBootStepState('bootStepServer', '', '<span class="boot-spinner-dot"></span> Connecting');
+    if (savedUser && savedSig) {
+        setBootStepState('bootStepSecurity', '', '<span class="boot-spinner-dot"></span>');
+    }
+
+    // Run health check and saved session verification in parallel for instant refresh boot
+    const healthPromise = fetchHealthWithTimeout(16000);
+    const sessionPromise = (savedUser && savedSig)
+        ? verifySessionWithServer(safeDB, savedTokVer, savedSig)
+        : Promise.resolve(null);
+
+    let [probe1, verified] = await Promise.all([healthPromise, sessionPromise]);
     let droppedOnce = false;
+
     if (!probe1.ok && navigator.onLine) {
         droppedOnce = true;
-        setBootProgress(46, "Server waking / unstable Wi-Fi — Probe 2/2...");
+        setBootProgress(48, "Server waking / unstable Wi-Fi — Probe 2/2...");
         setBootStepState('bootStepServer', 'warn', '<span class="boot-spinner-dot"></span> Retry 2/2');
         probe1 = await fetchHealthWithTimeout(22000);
+        if (probe1.ok && savedUser && savedSig && !verified) {
+            verified = await verifySessionWithServer(safeDB, savedTokVer, savedSig);
+        }
     }
 
     if (!probe1.ok) {
@@ -360,11 +419,17 @@ async function runKizaStartupBootSequence() {
         return;
     }
 
-    setBootProgress(54, "Measuring Wi-Fi jitter & steady ping...");
-    const probe2 = await fetchHealthWithTimeout(6000);
-    const steadyRtt = probe2.ok ? probe2.rttMs : probe1.rttMs;
-    const jitterMs = probe2.ok ? Math.abs(probe2.rttMs - probe1.rttMs) : 0;
-    if (!probe2.ok) droppedOnce = true;
+    let steadyRtt = probe1.rttMs;
+    let jitterMs = 0;
+
+    // Skip redundant 2nd RTT probe on fast refresh when server responded cleanly
+    if (!isFastRefresh || probe1.rttMs >= 1200) {
+        setBootProgress(58, "Measuring Wi-Fi jitter & steady ping...");
+        const probe2 = await fetchHealthWithTimeout(6000);
+        steadyRtt = probe2.ok ? probe2.rttMs : probe1.rttMs;
+        jitterMs = probe2.ok ? Math.abs(probe2.rttMs - probe1.rttMs) : 0;
+        if (!probe2.ok) droppedOnce = true;
+    }
 
     const netMeta = [effType, downlinkMbps ? `${downlinkMbps} Mbps` : ""].filter(Boolean).join(" • ");
     const pingEl = document.getElementById('pingHudPill');
@@ -383,7 +448,7 @@ async function runKizaStartupBootSequence() {
         if (pingEl) { pingEl.innerText = `⚡ ${steadyRtt}ms`; pingEl.style.color = "var(--success)"; }
     }
 
-    setBootProgress(74, "Loading Media, Document, Math & Voice engines...");
+    setBootProgress(78, "Loading Media, Document, Math & Voice engines...");
     setBootStepState('bootStepEngines', '', '<span class="boot-spinner-dot"></span>');
     try {
         if (typeof mermaid !== "undefined") mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' });
@@ -399,18 +464,9 @@ async function runKizaStartupBootSequence() {
         setBootStepState('bootStepEngines', 'warn', '✓ Core Ready');
     }
 
-    setBootProgress(90, "Syncing account & session...");
-    setBootStepState('bootStepSecurity', '', '<span class="boot-spinner-dot"></span>');
-
-    const savedUser = localStorage.getItem('kiza_user');
-    const savedDB = localStorage.getItem('kiza_db');
-    const savedFace = localStorage.getItem('kiza_face');
-    const safeDB = (savedDB && savedDB !== "undefined") ? savedDB : resolveDBUser(savedUser || "");
-    const savedSig = localStorage.getItem('kiza_sig') || localStorage.getItem(getSessionSigStorageKey(safeDB));
-    const savedTokVer = parseInt(localStorage.getItem(getTokenVerStorageKey(safeDB)) || "1", 10) || 1;
+    setBootProgress(92, "Finalizing account & session...");
 
     if (savedUser && savedSig) {
-        const verified = await verifySessionWithServer(savedUser, savedTokVer, savedSig);
         if (verified) {
             completeLoginAfterVerification(
                 verified.username, verified.db_username, verified.role, savedFace,
@@ -434,7 +490,7 @@ async function runKizaStartupBootSequence() {
     kizaHasBootedOnce = true;
     setBootProgress(100, isSlowOrUnstable ? "Ready (Slow Wi-Fi notice active)" : "All KIZA systems ready!");
     kizaBootRunning = false;
-    setTimeout(() => dismissKizaBootScreen(), isSlowOrUnstable ? 1250 : 420);
+    setTimeout(() => dismissKizaBootScreen(), isSlowOrUnstable ? 950 : (isFastRefresh ? 120 : 320));
 }
 
 // ==========================================================
@@ -559,7 +615,7 @@ function ensureAccountIsolation() {
     window.addEventListener('online', () => {
         updateOnlineStatus();
         if (!window.__kizaPageGateToken && !kizaBootCompleted) retryPreBootTurnstileGate();
-        else if (!kizaBootCompleted) runKizaStartupBootSequence();
+        else if (!kizaBootCompleted) runKizaStartupBootSequence(false);
         else if (currentUser && currentUser !== "Guest" && !wsConnected) initWebSocket();
     });
     window.addEventListener('offline', updateOnlineStatus);
@@ -637,9 +693,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v12.4",
-        title: "Emerald Edition: Multi-Domain Auto-OTP, Photorealistic Media & 30fps Transitions",
-        description: "Switched to the Emerald Green theme with a new geometric prism-star logo, enabled Sign In & Sign Up for Gmail and all other email domains with live DNS verification + separate auto-OTP screen (40s resend), upgraded images & videos to photorealistic 35mm cinema by default, and rebuilt videos at 30fps with 3 cinematic transitions.",
+        version: "v12.4.5",
+        title: "Emerald Edition: Instant Refresh Boot, Strict Owner Lock & DB-Keyed Accounts",
+        description: "Added 60-minute tab Page Pass reuse and parallel boot verification for instant refreshes, deferred heavy CDN libraries, locked Master Owner strictly to verified OWNER_EMAILS, merged Email OTP + Google Sign-In cleanly, and keyed Saved Accounts by unique DB ID.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -1421,7 +1477,7 @@ function openInteractiveTutorialGuidePDF() {
 async function openTelemetryModal() {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
     toggleMobileSidebar(false);
-    if (currentRankNum > 4 && !isMasterOwnerUser(currentUser)) { showNotification("Access Denied", "Ranks 1–4 required.", true); return; }
+    if (currentRankNum > 4 && !isMasterOwnerUser(currentDBUser)) { showNotification("Access Denied", "Ranks 1–4 required.", true); return; }
     document.getElementById('telemetryModal').style.display = "flex";
     await fetchAndRenderTelemetry();
 }
@@ -1442,7 +1498,6 @@ async function fetchAndRenderTelemetry() {
     } catch (e) {}
 }
 
-// === END OF PART 4 OF 8 (app.js TOP HALF) — PASTE PART 5 DIRECTLY BELOW THIS LINE ===
 // ==========================================================
 // 7. NOTIFICATIONS, TASKS, REMINDERS, THREATS, RANKS & ARCHIVES
 // ==========================================================
@@ -1684,7 +1739,7 @@ async function fetchAndRenderUpdates() {
     let list = DEFAULT_UPDATES_FALLBACK;
     try { const d = await (await fetch(`${SERVER_URL}/api/updates`)).json(); if (d.success && d.updates?.length) list = d.updates; } catch (e) {}
     c.innerHTML = "";
-    const canDel = (currentRankNum <= 2 || isMasterOwnerUser(currentUser));
+    const canDel = (currentRankNum <= 2 || isMasterOwnerUser(currentDBUser));
     list.forEach(u => {
         const div = document.createElement('div'); div.className = "update-card";
         div.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><span style="font-weight:700; font-size:12.5px; color:var(--accent-primary);">[${escapeHtml(u.version || 'LIVE')}] ${escapeHtml(u.title)}</span><div style="display:flex; gap:6px; align-items:center;"><span style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(u.date || 'LIVE')}</span>${(canDel && u.id) ? `<button type="button" class="chip-btn" style="width:auto; padding:2px 7px; font-size:10px; color:var(--danger);" onclick="deleteSystemUpdate(${u.id})">🗑️</button>` : ''}</div></div><div style="font-size:12.5px;">${escapeHtml(u.description)}</div><div style="font-size:10.5px; color:var(--text-muted);">By ${escapeHtml(u.author || 'Viyan Arora')}</div>`;
@@ -1712,16 +1767,16 @@ function submitRankAssignment() { let t = document.getElementById('rankSearchSel
 
 async function openPurgeModal() {
     if (isPinLocked) { openPinGate(pinGateMode); return; }
-    if (currentRankNum > 3 && !isMasterOwnerUser(currentUser)) { showNotification("Access Denied", "Top 3 Ranks required.", true); return; }
+    if (currentRankNum > 3 && !isMasterOwnerUser(currentDBUser)) { showNotification("Access Denied", "Top 3 Ranks required.", true); return; }
     document.getElementById('purgeModal').style.display = "flex";
     document.getElementById('purgeSearchInput').value = ""; document.getElementById('purgeMasterPinInput').value = "";
-    document.getElementById('masterOwnerSetPurgePinBox').style.display = isMasterOwnerUser(currentUser) ? "flex" : "none";
+    document.getElementById('masterOwnerSetPurgePinBox').style.display = isMasterOwnerUser(currentDBUser) ? "flex" : "none";
     await fetchOperativesList(); renderPurgeUsersDropdown("");
 }
 function renderPurgeUsersDropdown(f) {
     const sel = document.getElementById('purgeTargetSelect'), q = (f || "").toLowerCase().trim();
     sel.innerHTML = '<option value="">-- Select User to Remove --</option>';
-    const isM = isMasterOwnerUser(currentUser);
+    const isM = isMasterOwnerUser(currentDBUser);
     cachedOperatives.filter(u => !isMasterOwnerUser(u.username) && u.username.toLowerCase() !== currentDBUser.toLowerCase() && (isM || (u.rank_num || 5) > 4) && (!q || u.display.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))).forEach(u => {
         let o = document.createElement('option'); o.value = u.username; o.innerText = `👤 ${cleanDisplayNameOnly(u.display)} [Rank ${u.rank_num || 5}]`; sel.appendChild(o);
     });
@@ -1841,7 +1896,7 @@ function handleServerStatusPayload(data) {
         else if (data.token_version > currentTokenVersion) { forceLogout(); return; }
     }
     if (data.next_alert_idx !== undefined) { alertIndex = data.next_alert_idx; safeSetItem(getAlertIdxStorageKey(currentDBUser), String(alertIndex)); }
-    if (data.role && data.role !== "LOCKED" && formatCleanRole(data.role, currentUser) !== currentRole) applyRoleUI(data.role);
+    if (data.role && data.role !== "LOCKED" && formatCleanRole(data.role, currentDBUser) !== currentRole) applyRoleUI(data.role);
     if (data.new_alerts?.length) {
         data.new_alerts.forEach(alert => {
             const uid = getAlertUniqueId(alert);
@@ -1850,7 +1905,7 @@ function handleServerStatusPayload(data) {
             showNotification(alert.title, alert.message, cat === "lockdown" || cat === "security_owner", { category: cat, serverId: uid, timestamp: alert.timestamp });
         });
     }
-    if (data.lockdown && currentRankNum > 4 && !isMasterOwnerUser(currentUser)) { forceLogout(); showNotification("System Lockdown", data.reason || "Lockdown active.", true, { skipStore: true }); }
+    if (data.lockdown && currentRankNum > 4 && !isMasterOwnerUser(currentDBUser)) { forceLogout(); showNotification("System Lockdown", data.reason || "Lockdown active.", true, { skipStore: true }); }
 }
 
 function initWebSocket() {
@@ -2448,7 +2503,7 @@ async function submitCommand(opts = {}) {
 }
 
 // ==========================================================
-// 10. EVENT LISTENERS, DRAG-DROP & PRE-BOOT TURNSTILE LAUNCHER
+// 10. EVENT LISTENERS, DRAG-DROP & FAST-REFRESH TURNSTILE LAUNCHER
 // ==========================================================
 window.addEventListener('paste', (e) => {
     if (isPinLocked || currentUser === "Guest") return;
@@ -2465,7 +2520,7 @@ window.addEventListener('dragover', (e) => { e.preventDefault(); if (!isPinLocke
 window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null || e.clientX <= 0 || e.clientY <= 0) document.getElementById('dragDropOverlay').style.display = "none"; });
 window.addEventListener('drop', (e) => { e.preventDefault(); document.getElementById('dragDropOverlay').style.display = "none"; if (!isPinLocked && currentUser !== "Guest" && e.dataTransfer?.files?.length) processAttachedImageFileObject(e.dataTransfer.files[0], e.dataTransfer.files[0].name); });
 
-window.addEventListener('DOMContentLoaded', () => {
+function bindKizaDomListenersAndBoot() {
     document.getElementById('textInput')?.addEventListener("input", function() { handleSlashAutocomplete(this); });
     document.getElementById('textInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter" && !isSessionJobRunning(currentSessionId)) submitCommand(); });
     document.getElementById('authUser')?.addEventListener("keypress", (e) => { if (e.key === "Enter") performAuth(); });
@@ -2476,6 +2531,12 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('pinGateInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitPinGate(); });
     document.getElementById('broadcastMsgInput')?.addEventListener("keypress", (e) => { if (e.key === "Enter") submitBroadcastModal(); });
 
-    // Stage 0: Launch Cloudflare Turnstile Pre-Boot Gate on every page open / reload
-    openPreBootTurnstileGate("Complete human verification to boot KIZA");
-});
+    // Reuse 60-min tab Page Pass on refresh; otherwise run Stage 0 Turnstile Gate
+    bootKizaOnPageLoad();
+}
+
+if (document.readyState === "loading") {
+    window.addEventListener('DOMContentLoaded', bindKizaDomListenersAndBoot);
+} else {
+    bindKizaDomListenersAndBoot();
+}
