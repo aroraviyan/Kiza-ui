@@ -1,5 +1,5 @@
 // ==========================================================
-// KIZA v12.4.5 — EMERALD EDITION: INSTANT REFRESH PAGE PASS, 3-TIER WI-FI BOOT & MULTI-CHAT
+// KIZA v12.4.6 — EMERALD EDITION: INSTANT REFRESH PAGE PASS, /PURGE GMAIL PICKER & MULTI-CHAT
 // ==========================================================
 if (typeof pdfjsLib !== "undefined") {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -693,9 +693,9 @@ const PERSONA_VOICE_CONFIG = {
 
 const DEFAULT_UPDATES_FALLBACK = [
     {
-        version: "v12.4.5",
-        title: "Emerald Edition: Instant Refresh Boot, Strict Owner Lock & DB-Keyed Accounts",
-        description: "Added 60-minute tab Page Pass reuse and parallel boot verification for instant refreshes, deferred heavy CDN libraries, locked Master Owner strictly to verified OWNER_EMAILS, merged Email OTP + Google Sign-In cleanly, and keyed Saved Accounts by unique DB ID.",
+        version: "v12.4.6",
+        title: "Emerald Edition: Instant Refresh Boot, /purge Gmail Picker & Strict Owner Lock",
+        description: "Added live Gmail autocomplete when typing /purge, 60-minute tab Page Pass reuse and parallel boot verification for instant refreshes, deferred heavy CDN libraries, locked Master Owner strictly to verified OWNER_EMAILS, and keyed Saved Accounts by unique DB ID.",
         author: "Viyan Arora",
         date: "LIVE"
     }
@@ -1621,7 +1621,13 @@ async function fetchOperativesList() {
         if (data.success && Array.isArray(data.users)) {
             data.users.forEach(u => {
                 if (!u) return;
-                const norm = { display: String(u.display || u.username), username: String(u.username), role: String(u.role || "USER"), rank_num: u.rank_num || computeRankNumber(u.role, u.username) };
+                const norm = {
+                    display: String(u.display || u.username),
+                    username: String(u.username),
+                    email: String(u.email || u.username),
+                    role: String(u.role || "USER"),
+                    rank_num: u.rank_num || computeRankNumber(u.role, u.username)
+                };
                 if (!list.some(x => x.username.toLowerCase() === norm.username.toLowerCase())) list.push(norm);
             });
         }
@@ -1777,8 +1783,8 @@ function renderPurgeUsersDropdown(f) {
     const sel = document.getElementById('purgeTargetSelect'), q = (f || "").toLowerCase().trim();
     sel.innerHTML = '<option value="">-- Select User to Remove --</option>';
     const isM = isMasterOwnerUser(currentDBUser);
-    cachedOperatives.filter(u => !isMasterOwnerUser(u.username) && u.username.toLowerCase() !== currentDBUser.toLowerCase() && (isM || (u.rank_num || 5) > 4) && (!q || u.display.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))).forEach(u => {
-        let o = document.createElement('option'); o.value = u.username; o.innerText = `👤 ${cleanDisplayNameOnly(u.display)} [Rank ${u.rank_num || 5}]`; sel.appendChild(o);
+    cachedOperatives.filter(u => !isMasterOwnerUser(u.username) && u.username.toLowerCase() !== currentDBUser.toLowerCase() && (isM || (u.rank_num || 5) > 4) && (!q || u.display.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))).forEach(u => {
+        let o = document.createElement('option'); o.value = u.username; o.innerText = `👤 ${cleanDisplayNameOnly(u.display)} (${u.email || u.username}) [Rank ${u.rank_num || 5}]`; sel.appendChild(o);
     });
 }
 function filterPurgeUsersDropdown() { renderPurgeUsersDropdown(document.getElementById('purgeSearchInput').value); }
@@ -1966,7 +1972,7 @@ function checkAndRenderLiveCallMinutes() {
 }
 
 // ==========================================================
-// 9. CONCURRENT MULTI-CHAT STREAMER, AUTO-RETRY, CLEAN MEDIA TITLES & INLINE FILES
+// 9. CONCURRENT MULTI-CHAT STREAMER, /PURGE GMAIL PICKER, CLEAN MEDIA TITLES & INLINE FILES
 // ==========================================================
 const SLASH_COMMANDS_CATALOG = [
     { cmd: "/help", desc: "Open Official Guide PDF & manifest", maxRank: 5 },
@@ -1992,10 +1998,78 @@ const SLASH_COMMANDS_CATALOG = [
     { cmd: "/setpurgepin ", desc: "Change Master Purge PIN (Rank 1)", maxRank: 1 }
 ];
 
+let slashUsersLoading = false;
+let slashUsersFetchedAt = 0;
+
 function handleSlashAutocomplete(inputEl) {
     const val = inputEl.value, box = document.getElementById('slashAutocomplete');
     if (!box) return;
     if (!val.startsWith('/')) { box.style.display = 'none'; return; }
+
+    box.style.maxHeight = "220px";
+    box.style.overflowY = "auto";
+
+    // Live Gmail picker immediately after typing or selecting "/purge "
+    if (/^\/purge\s+/i.test(val)) {
+        const isM = isMasterOwnerUser(currentDBUser);
+        if (currentRankNum > 3 && !isM) { box.style.display = 'none'; return; }
+
+        const trimmedArg = val.replace(/^\/purge\s+/i, '').trimStart();
+        // Hide once email is filled and user moves on to enter the PIN
+        if (trimmedArg.includes('|') || trimmedArg.includes(' ')) {
+            box.style.display = 'none';
+            return;
+        }
+
+        const needsRefresh = (!cachedOperatives.length || (Date.now() - slashUsersFetchedAt) > 30000);
+        if (needsRefresh && !slashUsersLoading) {
+            slashUsersLoading = true;
+            if (!cachedOperatives.length) {
+                box.innerHTML = `<div class="slash-item"><span class="slash-cmd-desc">⏳ Loading registered emails...</span></div>`;
+                box.style.display = 'flex';
+            }
+            fetchOperativesList().then(() => {
+                slashUsersLoading = false;
+                slashUsersFetchedAt = Date.now();
+                if (/^\/purge\s+/i.test(inputEl.value)) handleSlashAutocomplete(inputEl);
+            }).catch(() => { slashUsersLoading = false; });
+            if (!cachedOperatives.length) return;
+        }
+
+        const filterQ = trimmedArg.toLowerCase();
+        const eligible = cachedOperatives.filter(u => {
+            const uEmail = String(u.email || u.username || "").toLowerCase();
+            const uName = String(u.username || "").toLowerCase();
+            const uDisp = String(u.display || "").toLowerCase();
+            if (isMasterOwnerUser(uName) || uName === String(currentDBUser || "").toLowerCase()) return false;
+            if (!isM && (u.rank_num || 5) <= 4) return false;
+            return !filterQ || uEmail.includes(filterQ) || uName.includes(filterQ) || uDisp.includes(filterQ);
+        });
+
+        if (!eligible.length) {
+            box.innerHTML = `<div class="slash-item"><span class="slash-cmd-desc">No matching accounts found</span></div>`;
+            box.style.display = 'flex';
+            return;
+        }
+
+        box.innerHTML = '';
+        eligible.forEach(u => {
+            const targetId = u.email || u.username;
+            const div = document.createElement('div');
+            div.className = 'slash-item';
+            div.innerHTML = `<span class="slash-cmd-name">📧 ${escapeHtml(targetId)}</span><span class="slash-cmd-desc">${escapeHtml(cleanDisplayNameOnly(u.display))} • Rank ${u.rank_num || 5}</span>`;
+            div.onclick = () => {
+                inputEl.value = `/purge ${targetId} `;
+                box.style.display = 'none';
+                inputEl.focus();
+            };
+            box.appendChild(div);
+        });
+        box.style.display = 'flex';
+        return;
+    }
+
+    // Default slash command autocomplete
     const q = val.toLowerCase().trim();
     const matches = SLASH_COMMANDS_CATALOG.filter(c => currentRankNum <= c.maxRank && c.cmd.toLowerCase().startsWith(q));
     if (!matches.length) { box.style.display = 'none'; return; }
@@ -2003,7 +2077,16 @@ function handleSlashAutocomplete(inputEl) {
     matches.forEach(m => {
         const div = document.createElement('div'); div.className = 'slash-item';
         div.innerHTML = `<span class="slash-cmd-name">${escapeHtml(m.cmd)}</span><span class="slash-cmd-desc">${escapeHtml(m.desc)}</span>`;
-        div.onclick = () => { inputEl.value = m.cmd; box.style.display = 'none'; inputEl.focus(); if (!m.cmd.endsWith(' ')) submitCommand(); };
+        div.onclick = () => {
+            inputEl.value = m.cmd;
+            inputEl.focus();
+            if (!m.cmd.endsWith(' ')) {
+                box.style.display = 'none';
+                submitCommand();
+            } else {
+                handleSlashAutocomplete(inputEl);
+            }
+        };
         box.appendChild(div);
     });
     box.style.display = 'flex';
