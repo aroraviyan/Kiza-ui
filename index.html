@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#04110b" />
+    <meta name="theme-color" content="#070b0a" />
     <title>KIZA v13.0 • Emerald Edition</title>
+    <link rel="icon" type="image/png" href="./logo.png" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=13.0.0" />
+    <link rel="stylesheet" href="./style.css?v=13.0.1" />
 
     <!-- Syntax Highlighting + Math CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -59,7 +60,7 @@
 <div id="turnstileGateOverlay" class="full-overlay" style="display:none; z-index:3500;">
     <div class="auth-card" style="text-align:center;">
         <div class="auth-brand">
-            <div class="auth-logo-ring">KIZA</div>
+            <img class="kiza-brand-logo lg" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" />
             <h2 style="font-size:19px;">Security Check</h2>
             <p id="turnstileGateMsg" style="font-size:12.5px; color:var(--text-muted);">Complete the quick check once to receive a 60-minute Page Pass.</p>
         </div>
@@ -74,7 +75,7 @@
 <div id="authOverlay" class="full-overlay" style="display:flex;">
     <div class="auth-card">
         <div class="auth-brand">
-            <div class="auth-logo-ring">KIZA</div>
+            <img class="kiza-brand-logo lg" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" />
             <h2 id="authModeTitle" style="font-size:20px;">Sign In to KIZA</h2>
             <div style="font-size:11.5px; color:var(--accent-secondary); font-weight:700;">Emerald Edition • v13.0.0</div>
         </div>
@@ -109,7 +110,7 @@
 
         <!-- Signup 6-Digit Email OTP Pane -->
         <div id="authOtpPane" class="field-stack" style="display:none; text-align:center;">
-            <div style="padding:12px; border-radius:12px; border:1px solid var(--card-border); background:rgba(0,0,0,0.2);">
+            <div style="padding:12px; border-radius:12px; border:1px solid var(--card-border); background:rgba(255,255,255,0.03);">
                 <div style="font-size:14px; font-weight:800; color:var(--accent-secondary);">Verification Code Sent</div>
                 <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">Enter the 6-digit code sent to</div>
                 <div id="otpTargetEmailLabel" style="font-size:12.5px; font-weight:700; margin-top:2px;"></div>
@@ -151,15 +152,15 @@
 <div id="appShell" class="app-shell">
     <aside id="sidebarDrawer" class="sidebar">
         <div class="sidebar-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <div class="auth-logo-ring" style="width:32px; height:32px; font-size:10px;">KZ</div>
+            <div style="display:flex; align-items:center; gap:9px;">
+                <img class="kiza-brand-logo" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" />
                 <div>
-                    <div style="font-weight:900; font-size:14px; letter-spacing:0.6px;">KIZA</div>
-                    <div style="font-size:10px; color:var(--accent-secondary);">v13.0 Emerald</div>
+                    <div style="font-weight:800; font-size:14.5px; letter-spacing:0.5px;">KIZA</div>
+                    <div style="font-size:10px; color:var(--accent-secondary); font-weight:600;">v13.0 Emerald</div>
                 </div>
             </div>
-            <div style="display:flex; gap:5px;">
-                <button type="button" class="chip-btn" onclick="startNewChat()" title="New Chat">＋ New</button>
+            <div style="display:flex; gap:5px; align-items:center;">
+                <button type="button" class="new-chat-pill" onclick="startNewChat()" title="New Chat">＋ New</button>
                 <button type="button" class="chip-btn mobile-menu-btn" onclick="toggleMobileSidebar(false)">✕</button>
             </div>
         </div>
@@ -167,7 +168,7 @@
         <div class="user-badge-card">
             <img id="sidebarUserAvatar" class="user-avatar-sm" alt="User" />
             <div style="min-width:0; flex:1;">
-                <div id="sidebarUserName" style="font-weight:800; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Guest</div>
+                <div id="sidebarUserName" style="font-weight:700; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Guest</div>
                 <div id="userRoleBadge" class="role-pill">Rank 5 • USER</div>
             </div>
             <button type="button" class="mini-icon-btn" onclick="openProfileMemoryModal()" title="Profile & Memory Vault">🧠</button>
@@ -189,7 +190,7 @@
         <div id="sidebarFoldersContainer" class="sessions-scroll"></div>
         <div id="sidebarTrashContainer" class="sessions-scroll" style="display:none;"></div>
 
-        <!-- Bottom Action Dock -->
+        <!-- Clean Borderless Bottom Action Dock -->
         <div class="sidebar-dock">
             <button id="adminDashboardBtn" type="button" class="chip-btn" style="display:none;" onclick="openAdminDashboardModal()">🛡️ Admin Hub</button>
             <button id="telemetryBtn" type="button" class="chip-btn" style="display:none;" onclick="openTelemetryModal()">📊 Telemetry</button>
@@ -205,9 +206,8 @@
         </div>
     </aside>
 
-<!-- === END OF PART 1 OF 2 (index.html v13.0.0) — PASTE PART 2 DIRECTLY BELOW THIS LINE === -->
     <!-- ==========================================================
-         6. MAIN CHAT STAGE, TOPBAR & COMPOSER
+         6. MAIN CHAT STAGE, TRANSLUCENT TOPBAR, HERO WELCOME & CAPSULE COMPOSER
          ========================================================== -->
     <main class="main-stage">
         <header class="topbar">
@@ -215,14 +215,14 @@
                 <button type="button" class="chip-btn mobile-menu-btn" onclick="toggleMobileSidebar(true)">☰</button>
                 <span id="wsStatusDot" class="ws-dot" title="WebSocket Connection"></span>
                 <div style="min-width:0;">
-                    <div id="activeChatTitle" style="font-weight:800; font-size:13.5px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">New Conversation</div>
+                    <div id="activeChatTitle" style="font-weight:700; font-size:13.5px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">New Conversation</div>
                     <div id="wsStatusText" style="font-size:10.5px; color:var(--text-muted);">Connecting...</div>
                 </div>
             </div>
 
             <div class="topbar-right">
-                <span id="activeGemBadge" class="chip-btn" style="display:none; border-color:var(--accent-primary);" onclick="clearActiveGem()" title="Click to deactivate persona"></span>
-                <select id="activeChatFolderSelect" class="kiza-select" style="width:auto; padding:4px 8px; font-size:11.5px;" onchange="changeActiveChatFolder(this.value)" title="Move chat to folder">
+                <span id="activeGemBadge" class="chip-btn active" style="display:none;" onclick="clearActiveGem()" title="Click to deactivate persona"></span>
+                <select id="activeChatFolderSelect" class="kiza-select" style="width:auto; padding:5px 9px; font-size:11.5px; border-radius:9px;" onchange="changeActiveChatFolder(this.value)" title="Move chat to folder">
                     <option value="General">📁 General</option>
                     <option value="Coding">💻 Coding</option>
                     <option value="Studies">📚 Studies</option>
@@ -231,15 +231,40 @@
                 <button type="button" class="chip-btn" onclick="shareCurrentChat()" title="Create Read-Only Public Share Link">🔗 Share</button>
                 <button id="voiceToggleBtn" type="button" class="chip-btn" onclick="toggleVoiceReply()" title="Toggle Voice Playback">🔇 Voice</button>
                 <button id="notifBellBtn" type="button" class="chip-btn" onclick="openNotificationsModal()" title="Notifications">
-                    🔔 <span id="notifUnreadCount" style="font-weight:800;">0</span>
+                    🔔 <span id="notifUnreadCount" style="font-weight:700;">0</span>
                 </button>
             </div>
         </header>
 
-        <!-- Chat Message Feed -->
-        <section id="actionLog" class="chat-feed"></section>
+        <!-- Chat Viewport + Auto-Hidden Modern Hero Welcome Screen -->
+        <div class="chat-viewport">
+            <section id="actionLog" class="chat-feed"></section>
+            <div class="hero-welcome">
+                <img class="kiza-brand-logo hero" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" />
+                <div class="hero-title">What are we building today?</div>
+                <p class="hero-sub">KIZA v13.0 Emerald — native streaming, multi-document analysis, HD visuals, and live code sandbox.</p>
+                <div class="hero-chips">
+                    <button type="button" class="hero-prompt-card" onclick="quickFillHeroPrompt('Compare the attached files and summarize the key differences in a clear table.')">
+                        <strong>📄 Cross-Doc Analysis</strong>
+                        <span>Attach up to 5 PDFs, DOCX, or Excel sheets</span>
+                    </button>
+                    <button type="button" class="hero-prompt-card" onclick="quickFillHeroPrompt('Create a 6-slide presentation on Artificial Intelligence in 2026')">
+                        <strong>📊 Build a Slide Deck</strong>
+                        <span>Generate & download inline .pptx or .pdf</span>
+                    </button>
+                    <button type="button" class="hero-prompt-card" onclick="quickFillHeroPrompt('Build a playable interactive HTML5 retro space game in one file')">
+                        <strong>💻 Live Code Sandbox</strong>
+                        <span>Syntax-highlighted cards with 1-click preview</span>
+                    </button>
+                    <button type="button" class="hero-prompt-card" onclick="quickFillHeroPrompt('Give me today\'s top tech and India news headlines')">
+                        <strong>🌐 Live Verified News</strong>
+                        <span>Real-time headlines with clickable source chips</span>
+                    </button>
+                </div>
+            </div>
+        </div>
 
-        <!-- Composer Area -->
+        <!-- Floating Unified Capsule Composer -->
         <footer class="composer-wrap">
             <!-- Live Slash + Gmail + Role + Duration Autocomplete Popup -->
             <div id="slashAutocompletePopup" class="slash-autocomplete-popup"></div>
@@ -248,7 +273,18 @@
                 <!-- Multi-File Cross-Document Queue (Up to 5 PDFs / DOCX / XLSX / CSV / Images) -->
                 <div id="multiFileBar" class="multi-file-bar"></div>
 
-                <!-- Speed/Depth Switcher & Persona Controls -->
+                <!-- Main Textarea Row (On Top Inside Capsule) -->
+                <div class="composer-input-row">
+                    <input id="multiFileInput" type="file" multiple accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json,.py,.js,.html,.css,image/*" style="display:none;" onchange="handleMultiFileAttachment(event)" />
+                    <button type="button" class="chip-btn" style="padding:7px 9px;" onclick="document.getElementById('multiFileInput').click()" title="Attach 1–5 files (PDF, DOCX, XLSX, CSV, Code, Images)">📎</button>
+
+                    <textarea id="commandInput" class="composer-textarea" rows="1" placeholder="Message KIZA, drop up to 5 files, or type / for admin commands..." oninput="handleComposerInput(this)" onkeydown="handleComposerKeydown(event)"></textarea>
+
+                    <button id="enhancePromptBtn" type="button" class="chip-btn" style="padding:7px 9px;" onclick="enhanceCurrentPrompt()" title="One-click Prompt Enhancer">✨</button>
+                    <button id="sendBtn" type="button" class="btn-primary" style="padding:8px 16px; border-radius:12px;" onclick="sendCommand()">Send</button>
+                </div>
+
+                <!-- Subtle Speed/Depth Switcher & Persona Toolbar -->
                 <div class="composer-controls-row">
                     <div class="speed-pill-group" role="group" aria-label="Model Speed and Depth">
                         <button id="speedPillFast" type="button" class="speed-pill" onclick="setSpeedMode('fast')" title="gpt-oss-20b • Ultra-fast replies">⚡ Fast</button>
@@ -257,24 +293,13 @@
                     </div>
 
                     <div style="display:flex; align-items:center; gap:6px;">
-                        <select id="personalitySelect" class="kiza-select" style="width:auto; padding:4px 8px; font-size:11.5px;">
+                        <select id="personalitySelect" class="kiza-select" style="width:auto; padding:4px 9px; font-size:11.5px; border-radius:999px;">
                             <option value="helpful">Friendly</option>
                             <option value="energetic">Energetic</option>
                             <option value="formal">Formal</option>
                         </select>
                         <button id="clearAllAttachmentsBtn" type="button" class="chip-btn" style="display:none; color:var(--danger);" onclick="clearAllAttachedFiles()">✕ Clear Files</button>
                     </div>
-                </div>
-
-                <!-- Main Textarea + Multi-File Attach + Prompt Enhancer + Send -->
-                <div class="composer-input-row">
-                    <input id="multiFileInput" type="file" multiple accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json,.py,.js,.html,.css,image/*" style="display:none;" onchange="handleMultiFileAttachment(event)" />
-                    <button type="button" class="chip-btn" onclick="document.getElementById('multiFileInput').click()" title="Attach 1–5 files (PDF, DOCX, XLSX, CSV, Code, Images)">📎</button>
-
-                    <textarea id="commandInput" class="composer-textarea" rows="1" placeholder="Message KIZA, attach up to 5 docs, or type / for admin commands..." oninput="handleComposerInput(this)" onkeydown="handleComposerKeydown(event)"></textarea>
-
-                    <button id="enhancePromptBtn" type="button" class="chip-btn" onclick="enhanceCurrentPrompt()" title="One-click Prompt Enhancer">✨</button>
-                    <button id="sendBtn" type="button" class="btn-primary" style="padding:7px 14px;" onclick="sendCommand()">Send</button>
                 </div>
             </div>
         </footer>
@@ -586,7 +611,7 @@
         <div class="modal-body">
             <div style="display:grid; grid-template-columns:64px 1fr; gap:8px;">
                 <input id="gemEmojiInput" class="kiza-input" maxlength="4" value="💎" style="text-align:center;" />
-                <input id="gemNameInput" class="kiza-input" maxlength="36" placeholder="Persona Name (e.g. CBSE Physics Tutor)" />
+                <input id="gemNameInput" class="kiza-input" maxlength="36" placeholder="Persona Name (e.g. Physics Tutor)" />
             </div>
             <textarea id="gemPromptInput" class="kiza-textarea" rows="3" placeholder="System instructions for this persona..."></textarea>
             <button type="button" class="btn-primary" onclick="saveNewGem()">＋ Save Persona</button>
@@ -652,9 +677,34 @@
 <!-- Toast Notification Stack -->
 <div id="toastStack" class="toast-stack"></div>
 
+<!-- Repo Logo Auto-Fallback & Hero Prompt Helper -->
+<script>
+function kizaLogoFallback(img) {
+    const list = (img.dataset.fallbacks || "").split(",").filter(Boolean);
+    if (list.length) {
+        const next = list.shift();
+        img.dataset.fallbacks = list.join(",");
+        img.src = next;
+        return;
+    }
+    img.onerror = null;
+    img.src = "data:image/svg+xml;utf8," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#0b2419" stroke="#10b981" stroke-width="3"/><text x="50%" y="56%" text-anchor="middle" fill="#34d399" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="24">KZ</text></svg>'
+    );
+}
+
+function quickFillHeroPrompt(text) {
+    const inp = document.getElementById("commandInput");
+    if (!inp) return;
+    inp.value = text;
+    if (typeof autoResizeComposer === "function") autoResizeComposer(inp);
+    inp.focus();
+}
+</script>
+
 <!-- Core KIZA Scripts -->
-<script src="./auth.js?v=13.0.0"></script>
-<script src="./studio.js?v=13.0.0"></script>
-<script src="./app.js?v=13.0.0"></script>
+<script src="./auth.js?v=13.0.1"></script>
+<script src="./studio.js?v=13.0.1"></script>
+<script src="./app.js?v=13.0.1"></script>
 </body>
 </html>
