@@ -2,7 +2,7 @@
 // KIZA v13.0.0 — EMERALD EDITION PWA SERVICE WORKER
 // Caches static UI assets for instant loads; bypasses live API/Auth traffic
 // ==========================================================
-const KIZA_CACHE_NAME = "kiza-static-v13-0-emerald";
+const KIZA_CACHE_NAME = "kiza-static-v13-0-2";
 const KIZA_CORE_ASSETS = [
     "./",
     "./index.html",
@@ -10,7 +10,8 @@ const KIZA_CORE_ASSETS = [
     "./auth.js",
     "./studio.js",
     "./app.js",
-    "./manifest.json"
+    "./manifest.json",
+    "./logo.jpg"
 ];
 
 self.addEventListener("install", (event) => {
