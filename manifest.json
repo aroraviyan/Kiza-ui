@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "KIZA — AI Assistant (Emerald Edition)",
+  "name": "KIZA — Kinda Intelligent Zippy Assistant",
   "short_name": "KIZA",
-  "description": "KIZA v13.0 Emerald Edition — streaming AI workspace with multi-document analysis, encrypted memory vault, offline cache, and admin telemetry.",
+  "description": "KIZA v13.0 — streaming AI command hub with multi-document analysis, encrypted memory vault, offline cache, and telemetry.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -11,8 +11,8 @@
     "standalone"
   ],
   "orientation": "any",
-  "background_color": "#04110b",
-  "theme_color": "#04110b",
+  "background_color": "#090e1a",
+  "theme_color": "#090e1a",
   "lang": "en",
   "dir": "ltr",
   "categories": [
@@ -22,22 +22,16 @@
   ],
   "icons": [
     {
-      "src": "./icons/kiza-192.png",
+      "src": "./logo.jpg",
       "sizes": "192x192",
-      "type": "image/png",
+      "type": "image/jpeg",
       "purpose": "any"
     },
     {
-      "src": "./icons/kiza-512.png",
+      "src": "./logo.jpg",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "./icons/kiza-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "type": "image/jpeg",
+      "purpose": "any maskable"
     }
   ],
   "shortcuts": [
@@ -48,22 +42,22 @@
       "url": "./index.html?action=new_chat",
       "icons": [
         {
-          "src": "./icons/kiza-192.png",
+          "src": "./logo.jpg",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/jpeg"
         }
       ]
     },
     {
-      "name": "Settings & Themes",
+      "name": "Personalize & Settings",
       "short_name": "Settings",
-      "description": "Open KIZA Accent Studio and Security settings",
+      "description": "Open KIZA Personalize and Security settings",
       "url": "./index.html?action=settings",
       "icons": [
         {
-          "src": "./icons/kiza-192.png",
+          "src": "./logo.jpg",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/jpeg"
         }
       ]
     }
