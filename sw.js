@@ -1,8 +1,8 @@
 // ==========================================================
-// KIZA v13.0.0 — EMERALD EDITION PWA SERVICE WORKER
-// Caches static UI assets for instant loads; bypasses live API/Auth traffic
+// KIZA v13.0.5 — PWA SERVICE WORKER (SAFE STATIC CACHE)
+// Caches core UI assets + logo.jpg; never returns HTML for CSS/JS/images
 // ==========================================================
-const KIZA_CACHE_NAME = "kiza-static-v13-0-2";
+const KIZA_CACHE_NAME = "kiza-static-v13-0-5";
 const KIZA_CORE_ASSETS = [
     "./",
     "./index.html",
@@ -24,14 +24,20 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
     event.waitUntil(
-        caches.keys().then((keys) =>
-            Promise.all(
+        caches.keys()
+            .then((keys) => Promise.all(
                 keys
                     .filter((k) => k.startsWith("kiza-static-") && k !== KIZA_CACHE_NAME)
                     .map((k) => caches.delete(k))
-            )
-        ).then(() => self.clients.claim())
+            ))
+            .then(() => self.clients.claim())
     );
+});
+
+self.addEventListener("message", (event) => {
+    if (event.data && event.data.type === "SKIP_WAITING") {
+        self.skipWaiting();
+    }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -47,16 +53,23 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    // Network-first with static cache fallback for near-instant opens on flaky networks
     event.respondWith(
         fetch(req)
             .then((networkRes) => {
                 if (networkRes && networkRes.status === 200) {
-                    const copy = networkRes.clone();
-                    caches.open(KIZA_CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+                    const clone = networkRes.clone();
+                    caches.open(KIZA_CACHE_NAME)
+                        .then((cache) => cache.put(req, clone))
+                        .catch(() => {});
                 }
                 return networkRes;
             })
-            .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
+            .catch(() =>
+                caches.match(req, { ignoreSearch: true }).then((cached) => {
+                    if (cached) return cached;
+                    if (req.mode === "navigate") return caches.match("./index.html");
+                    return new Response("", { status: 503, statusText: "Offline" });
+                })
+            )
     );
 });
