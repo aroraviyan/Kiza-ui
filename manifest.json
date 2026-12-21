@@ -2,7 +2,7 @@
   "id": "./",
   "name": "KIZA — Kinda Intelligent Zippy Assistant",
   "short_name": "KIZA",
-  "description": "KIZA v13.0 — streaming AI command hub with multi-document analysis, encrypted memory vault, offline cache, and telemetry.",
+  "description": "KIZA v13.0 Emerald Edition — streaming AI workspace with multi-document analysis, encrypted memory vault, offline cache, and live telemetry.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -11,8 +11,8 @@
     "standalone"
   ],
   "orientation": "any",
-  "background_color": "#090e1a",
-  "theme_color": "#090e1a",
+  "background_color": "#04150e",
+  "theme_color": "#04150e",
   "lang": "en",
   "dir": "ltr",
   "categories": [
@@ -49,9 +49,9 @@
       ]
     },
     {
-      "name": "Personalize & Settings",
+      "name": "Settings",
       "short_name": "Settings",
-      "description": "Open KIZA Personalize and Security settings",
+      "description": "Open KIZA Accent Studio and Security settings",
       "url": "./index.html?action=settings",
       "icons": [
         {
