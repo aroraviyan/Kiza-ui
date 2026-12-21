@@ -1,732 +1,1420 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#090e1a" />
-    <title>KIZA — Kinda Intelligent Zippy Assistant</title>
-    <link rel="icon" type="image/png" href="./logo.png" />
-    <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=13.0.2" />
+:root {
+    --app-height: 100%;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --logo-size: clamp(28px, 3.8vw, 33px);
+    --hero-orb-size: clamp(42px, 6.2vh, 54px);
+    --auth-logo-size: clamp(62px, 9.5vh, 76px);
+    --chat-font-size: 13.5px;
 
-    <!-- Syntax Highlighting + Math CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/atom-one-dark.min.css" />
+    --bg-main: #ffffff;
+    --bg-sidebar: #f8fafc;
+    --bg-surface: #f1f5f9;
+    --bg-elevated: #ffffff;
+    --card-bg: #ffffff;
+    --card-border: #e2e8f0;
+    --card-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.07);
+    --text-main: #0f172a;
+    --text-muted: #64748b;
+    --accent-primary: #0284c7;
+    --accent-glow: #00f2fe;
+    --accent-secondary: #4f46e5;
+    --accent-gradient: linear-gradient(135deg, #00f2fe 0%, #0284c7 50%, #4f46e5 100%);
+    --danger: #ef4444;
+    --warning: #f59e0b;
+    --success: #10b981;
+    --chip-bg: #f1f5f9;
+    --chip-hover: #e2e8f0;
+    --chip-border: #cbd5e1;
+    --feed-bg: #ffffff;
+    --input-bg: #f8fafc;
+}
 
-    <!-- Deferred External Libraries (Non-Blocking Instant Boot) -->
-    <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-    <script async defer src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>
-    <script async defer src="https://accounts.google.com/gsi/client"></script>
-</head>
-<body data-kiza-accent="kiza-emerald">
+body.dark-mode {
+    --bg-main: #0b0e14;
+    --bg-sidebar: #121721;
+    --bg-surface: #1a202c;
+    --bg-elevated: #121721;
+    --card-bg: #121721;
+    --card-border: #252f3f;
+    --card-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+    --text-main: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent-primary: #38bdf8;
+    --accent-glow: #00f2fe;
+    --accent-secondary: #818cf8;
+    --accent-gradient: linear-gradient(135deg, #00f2fe 0%, #38bdf8 55%, #818cf8 100%);
+    --danger: #f87171;
+    --warning: #fbbf24;
+    --success: #34d399;
+    --chip-bg: #1a202c;
+    --chip-hover: #242c3d;
+    --chip-border: #333d52;
+    --feed-bg: #0b0e14;
+    --input-bg: #121721;
+}
 
-<!-- ==========================================================
-     1. TOP NOTICE BAR (SCHEDULED OWNER ANNOUNCEMENTS)
-     ========================================================== -->
-<div id="topNoticeBar" class="top-notice-bar notice-info">
-    <span id="topNoticeText">📢 Announcement</span>
-    <span id="topNoticeCountdown" class="notice-countdown" style="display:none;"></span>
-    <button type="button" class="mini-icon-btn" style="color:inherit; font-weight:800;" onclick="dismissTopNoticeBar()" title="Dismiss">✕</button>
-</div>
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+}
 
-<!-- ==========================================================
-     2. READ-ONLY PUBLIC SHARE VIEWER (?share=id)
-     ========================================================== -->
-<div id="shareViewerOverlay" class="full-overlay" style="display:none; z-index:4200; align-items:flex-start;">
-    <div class="modal-box wide" style="margin:24px auto; max-height:92vh;">
-        <div class="modal-header">
-            <div>
-                <h3 id="shareViewerTitle" style="font-size:16px;">🔗 Shared KIZA Conversation</h3>
-                <div id="shareViewerMeta" style="font-size:11.5px; color:var(--text-muted);">Read-only snapshot</div>
-            </div>
-            <button type="button" class="btn-primary" onclick="exitShareViewer()">Open KIZA App →</button>
-        </div>
-        <div id="shareViewerBody" class="modal-body"></div>
-    </div>
-</div>
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-primary); }
 
-<!-- ==========================================================
-     3. PRE-BOOT CLOUDFLARE TURNSTILE GATE (60-MIN PAGE PASS)
-     ========================================================== -->
-<div id="turnstileGateOverlay" class="full-overlay" style="display:none; z-index:3500;">
-    <div class="auth-card" style="text-align:center;">
-        <div class="auth-brand">
-            <span class="kiza-logo-wrap lg"><img class="kiza-brand-logo" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" /></span>
-            <h2 style="font-size:19px;">Security Check</h2>
-            <p id="turnstileGateMsg" style="font-size:12.5px; color:var(--text-muted);">Complete the quick check once to receive a 60-minute Page Pass.</p>
-        </div>
-        <div id="turnstileWidgetHost" style="display:flex; justify-content:center; min-height:70px; align-items:center;"></div>
-        <div id="turnstileGateError" style="font-size:12px; color:var(--danger); min-height:16px;"></div>
-    </div>
-</div>
+html, body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: var(--bg-main);
+    color: var(--text-main);
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    touch-action: manipulation;
+}
 
-<!-- ==========================================================
-     4. AUTH OVERLAY (SIGN IN, SIGNUP OTP & FORGOT PASSWORD OTP)
-     ========================================================== -->
-<div id="authOverlay" class="full-overlay" style="display:flex;">
-    <div class="auth-card">
-        <div class="auth-brand">
-            <span class="kiza-logo-wrap lg"><img class="kiza-brand-logo" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" /></span>
-            <h2 id="authModeTitle" style="font-size:20px;">Sign In to KIZA</h2>
-            <div style="font-size:11.5px; color:#38bdf8; font-weight:700;">Multi-Format AI Command Hub • v13.0</div>
-        </div>
+details.planner-dropdown {
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--card-border) !important;
+    border-left: 4px solid var(--accent-primary) !important;
+    border-radius: 12px !important;
+    padding: 8px 12px !important;
+    font-size: 11.5px;
+    transition: all 0.18s ease;
+}
+details.planner-dropdown summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--accent-primary);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+    outline: none;
+}
+details.planner-dropdown summary::-webkit-details-marker { display: none; }
+details.planner-dropdown summary::after {
+    content: "▾ Tap to view";
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--chip-bg);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--card-border);
+}
+details.planner-dropdown[open] summary::after { content: "▴ Hide steps"; }
+.planner-steps-body {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--card-border);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
 
-        <div class="auth-tabs">
-            <button id="authTabLogin" type="button" class="auth-tab active" onclick="switchAuthMode('login')">Sign In</button>
-            <button id="authTabSignup" type="button" class="auth-tab" onclick="switchAuthMode('signup')">Create Account</button>
-        </div>
+.send-btn.stop-mode {
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+    color: #ffffff !important;
+    box-shadow: 0 3px 12px rgba(239, 68, 68, 0.4) !important;
+    animation: pulseStopBtn 1.2s infinite alternate;
+}
+@keyframes pulseStopBtn {
+    from { filter: brightness(1); }
+    to { filter: brightness(1.15); }
+}
 
-        <!-- Saved Accounts Quick Switcher -->
-        <div id="savedAccountsContainer" class="field-stack" style="display:none;"></div>
+.stopped-tag {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(239, 68, 68, 0.12);
+    color: var(--danger);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
 
-        <!-- Main Sign In / Sign Up Form -->
-        <div id="authMainForm" class="field-stack">
-            <div id="signupExtraFields" class="field-stack" style="display:none;">
-                <input id="authFullName" class="kiza-input" type="text" placeholder="Full Name (e.g. Viyan Arora)" autocomplete="name" />
-                <input id="authPin" class="kiza-input" type="password" inputmode="numeric" maxlength="6" placeholder="Set 4–6 Digit Backup PIN" />
-            </div>
-            <input id="authUser" class="kiza-input" type="email" placeholder="Email ID (Gmail, Outlook, Yahoo...)" autocomplete="email" />
-            <input id="authPass" class="kiza-input" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password" onkeydown="if(event.key==='Enter') performAuth()" />
-            <button type="button" class="link-btn" onclick="openForgotPasswordMode()">Forgot password? Reset via Email OTP</button>
-            <button id="authSubmitBtn" type="button" class="btn-primary" onclick="performAuth()">Sign In</button>
+.call-minutes-card {
+    background: var(--card-bg) !important;
+    border: 1.5px solid var(--success) !important;
+    border-radius: 16px !important;
+    padding: 14px !important;
+    margin-top: 6px;
+    box-shadow: var(--card-shadow);
+}
 
-            <div style="display:flex; align-items:center; gap:8px; margin:4px 0; color:var(--text-muted); font-size:11px;">
-                <span style="flex:1; height:1px; background:var(--card-border);"></span>
-                <span>OR</span>
-                <span style="flex:1; height:1px; background:var(--card-border);"></span>
-            </div>
-            <div id="googleSignInContainer" style="display:flex; justify-content:center; min-height:42px;"></div>
-            <div id="authError" style="font-size:12px; text-align:center; min-height:16px;"></div>
-        </div>
+.excel-preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 14px;
+}
+.excel-preview-table th {
+    background: #059669;
+    color: #ffffff;
+    padding: 8px 10px;
+    text-align: left;
+    font-weight: 700;
+    border: 1px solid #047857;
+}
+.excel-preview-table td {
+    padding: 7px 10px;
+    border: 1px solid #cbd5e1;
+}
+.excel-preview-table tr:nth-child(even) td { background: #f0fdf4; }
 
-        <!-- Signup 6-Digit Email OTP Pane -->
-        <div id="authOtpPane" class="field-stack" style="display:none; text-align:center;">
-            <div style="padding:12px; border-radius:12px; border:1px solid var(--card-border); background:rgba(255,255,255,0.03);">
-                <div style="font-size:14px; font-weight:800; color:#38bdf8;">Verification Code Sent</div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">Enter the 6-digit code sent to</div>
-                <div id="otpTargetEmailLabel" style="font-size:12.5px; font-weight:700; margin-top:2px;"></div>
-            </div>
-            <input id="authOtpInput" class="kiza-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center; letter-spacing:8px; font-size:20px; font-weight:800;" onkeydown="if(event.key==='Enter') verifyOtpAndCompleteSignup()" />
-            <div id="otpStatusMsg" style="font-size:12px; min-height:16px;"></div>
-            <button type="button" class="btn-primary" onclick="verifyOtpAndCompleteSignup()">✓ Verify & Create Account</button>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <button id="otpResendBtn" type="button" class="btn-ghost" onclick="resendSignupOtp()">↻ Resend Code</button>
-                <button type="button" class="btn-ghost" onclick="backToEditSignupEmail()">← Edit Email</button>
-            </div>
-        </div>
+#ambientAudioGlow {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0;
+    will-change: opacity;
+    transition: opacity 0.15s linear;
+    background: radial-gradient(circle at 50% 85%, rgba(0, 242, 254, 0.14) 0%, rgba(2, 132, 199, 0.08) 40%, transparent 75%);
+}
+body.power-saver #ambientAudioGlow { display: none !important; }
 
-        <!-- Forgot Password 2-Step OTP Reset Pane (Registered Emails Only) -->
-        <div id="authForgotPane" class="field-stack" style="display:none;">
-            <div id="forgotStep1" class="field-stack">
-                <p style="font-size:12px; color:var(--text-muted);">Enter the email address registered with your KIZA account. We'll send a 6-digit password reset code.</p>
-                <input id="forgotEmailInput" class="kiza-input" type="email" placeholder="Registered Email ID" onkeydown="if(event.key==='Enter') sendForgotPasswordOtp()" />
-                <button type="button" class="btn-primary" onclick="sendForgotPasswordOtp()">📧 Send Reset Code</button>
-            </div>
-            <div id="forgotStep2" class="field-stack" style="display:none;">
-                <div style="font-size:12px; color:var(--text-muted); text-align:center;">
-                    Reset code sent to <b id="forgotTargetEmailLabel" style="color:var(--text-main);"></b>
-                </div>
-                <input id="forgotOtpInput" class="kiza-input" type="text" inputmode="numeric" maxlength="6" placeholder="6-Digit Reset Code" style="text-align:center; letter-spacing:6px; font-weight:800;" />
-                <input id="forgotNewPassInput" class="kiza-input" type="password" placeholder="New Password (min 6 characters)" onkeydown="if(event.key==='Enter') submitForgotPasswordReset()" />
-                <button type="button" class="btn-primary" onclick="submitForgotPasswordReset()">🔐 Verify & Reset Password</button>
-                <button id="forgotResendBtn" type="button" class="btn-ghost" onclick="sendForgotPasswordOtp()">↻ Resend Code</button>
-            </div>
-            <div id="forgotStatusMsg" style="font-size:12px; text-align:center; min-height:16px;"></div>
-            <button type="button" class="btn-ghost" onclick="backToSignInFromForgot()">← Back to Sign In</button>
-        </div>
-    </div>
-</div>
+#offlineBanner {
+    display: none;
+    background: linear-gradient(90deg, #f59e0b, #d97706);
+    color: #0f172a;
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
+    padding: 4px 10px;
+    z-index: 9000;
+    letter-spacing: 0.3px;
+}
 
-<!-- ==========================================================
-     5. MAIN APPLICATION SHELL — REFINED SIDEBAR
-     ========================================================== -->
-<div id="appShell" class="app-shell">
-    <aside id="sidebarDrawer" class="sidebar">
-        <!-- Brand Header matching screenshot -->
-        <div class="sidebar-header">
-            <div style="display:flex; align-items:center; gap:10px;">
-                <span class="kiza-logo-wrap"><img class="kiza-brand-logo" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" /></span>
-                <span class="kiza-wordmark">KIZA</span>
-            </div>
-            <button type="button" class="icon-circle-btn" onclick="toggleSidebarResponsive()" title="Toggle Sidebar">☰</button>
-        </div>
+#dragDropOverlay {
+    position: fixed;
+    inset: 16px;
+    border: 2.5px dashed var(--accent-primary);
+    border-radius: 24px;
+    background: rgba(2, 132, 199, 0.14);
+    z-index: 9500;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: none;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--accent-primary);
+}
 
-        <!-- Two Signature Pill Actions: + New Chat & 🧠 Memory -->
-        <div class="sidebar-primary-pills">
-            <button type="button" class="sidebar-pill-action" onclick="startNewChat()">＋ New Chat</button>
-            <button type="button" class="sidebar-pill-action" onclick="openProfileMemoryModal()">🧠 Memory</button>
-        </div>
+.kiza-logo-img {
+    width: var(--logo-size) !important;
+    height: var(--logo-size) !important;
+    aspect-ratio: 1 / 1;
+    border-radius: 50% !important;
+    object-fit: cover !important;
+    display: block;
+    border: 1.5px solid #00f2fe;
+    box-shadow: 0 0 10px rgba(0, 242, 254, 0.4);
+    flex-shrink: 0;
+    background: #071324 !important;
+}
 
-        <!-- Global Search across all messages -->
-        <input id="sidebarGlobalSearch" class="sidebar-search-input" type="search" placeholder="🔍 Search messages across all chats..." oninput="handleSidebarGlobalSearch(this.value)" />
+.kiza-auth-logo {
+    width: var(--auth-logo-size) !important;
+    height: var(--auth-logo-size) !important;
+    aspect-ratio: 1 / 1;
+    border-radius: 50% !important;
+    object-fit: cover !important;
+    border: 2px solid #00f2fe;
+    box-shadow: 0 0 20px rgba(0, 242, 254, 0.5);
+    margin: 0 auto 8px auto;
+    display: block;
+    background: #071324 !important;
+}
 
-        <!-- Recent Chats / Folders vs. 7-Day Trash Tab Bar -->
-        <div class="sidebar-mode-tabs">
-            <button id="sidebarTabChats" type="button" class="chip-btn active" style="justify-content:center;" onclick="switchSidebarView('chats')">💬 Recent Chats</button>
-            <button id="sidebarTabTrash" type="button" class="chip-btn" style="justify-content:center;" onclick="switchSidebarView('trash')">🗑️ Trash (7d)</button>
-        </div>
+.gems-bar-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+    padding: 1px 2px 3px 2px;
+    scrollbar-width: none;
+}
+.gems-bar-wrapper::-webkit-scrollbar { display: none; }
 
-        <!-- Search Results / Folders / Trash Scroll List -->
-        <div id="sidebarSearchResults" class="sessions-scroll" style="display:none;"></div>
-        <div id="sidebarFoldersContainer" class="sessions-scroll"></div>
-        <div id="sidebarTrashContainer" class="sessions-scroll" style="display:none;"></div>
+.gem-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.gem-pill:hover { border-color: var(--accent-primary); background: var(--chip-hover); }
+.gem-pill.active {
+    background: linear-gradient(135deg, rgba(0, 242, 254, 0.18) 0%, rgba(79, 70, 229, 0.18) 100%);
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+    font-weight: 700;
+}
+.gem-pill-create { border-style: dashed; color: var(--accent-primary); }
 
-        <!-- Clean User Footer & Secondary Links -->
-        <div class="sidebar-footer">
-            <div class="user-badge-card">
-                <img id="sidebarUserAvatar" class="user-avatar-sm" alt="User" />
-                <div style="min-width:0; flex:1;">
-                    <div id="sidebarUserName" style="font-weight:700; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Guest</div>
-                    <div id="userRoleBadge" class="role-pill">Rank 5 • USER</div>
-                </div>
-                <button type="button" class="mini-icon-btn" style="color:var(--danger);" onclick="forceLogout()" title="Logout">🚪</button>
-            </div>
-            <div class="sidebar-quick-links">
-                <button id="adminDashboardBtn" type="button" class="chip-btn" style="display:none;" onclick="openAdminDashboardModal()">🛡️ Admin</button>
-                <button id="ownerNoticePublisherBtn" type="button" class="chip-btn" style="display:none;" onclick="openNoticePublisherModal()">📢 Notice</button>
-                <button type="button" class="chip-btn" onclick="openLoginAuditModal()">🧾 Audit</button>
-                <button id="updatesBtn" type="button" class="chip-btn" onclick="openUpdatesModal()">
-                    <span>🚀 v13.0</span>
-                    <span id="whatsNewBadge" class="whats-new-badge">NEW</span>
-                </button>
-            </div>
-        </div>
-    </aside>
+.app-shell {
+    display: flex;
+    width: 100%;
+    height: var(--app-height, 100%);
+    max-height: var(--app-height, 100%);
+    min-height: 0;
+    position: relative;
+    z-index: 10;
+    padding-top: var(--safe-top);
+    overflow: hidden;
+}
 
-    <!-- ==========================================================
-         6. MAIN STAGE — REFINED PILL TOPBAR (NO OVERLAP) + HERO + COMPOSER
-         ========================================================== -->
-    <main class="main-stage">
-        <header class="topbar">
-            <div class="topbar-pills-row">
-                <button type="button" class="live-status-pill" onclick="toggleSidebarResponsive()" title="Toggle Sidebar / Live Status">
-                    <span>☰</span>
-                    <span id="wsStatusDot" class="ws-dot"></span>
-                    <span>Live</span>
-                </button>
-                <button type="button" class="chip-btn personalize-pill" onclick="openSettings()" title="Themes, Accent Presets, Density & Security">🎨 Personalize</button>
-                <button type="button" class="chip-btn" onclick="openGemsModal()" title="Custom AI Personas">💎 Personas</button>
-                <button id="quickThemeBtn" type="button" class="chip-btn" onclick="quickToggleLightDark()" title="Switch Light / Dark Mode">☀️ Light</button>
-                <button id="voiceToggleBtn" type="button" class="chip-btn" onclick="toggleVoiceReply()" title="Toggle Voice Playback">🔇 Mute</button>
-                <button type="button" class="chip-btn" onclick="shareCurrentChat()" title="Generate Read-Only Share Link">🔗 Share</button>
-                <button type="button" class="chip-btn" onclick="softDeleteChatSession(currentSessionId)" title="Move current chat to Trash (7d undo)">🗑️</button>
-                <button id="notifBellBtn" type="button" class="chip-btn" onclick="openNotificationsModal()" title="Notifications">
-                    <span>🔔</span>
-                    <span id="notifUnreadCount" class="notif-count-badge">0</span>
-                </button>
-                <button id="telemetryBtn" type="button" class="chip-btn" style="display:none; color:#fbbf24;" onclick="openTelemetryModal()" title="System Telemetry & Charts">⚡</button>
-            </div>
-        </header>
+.sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 90;
+}
 
-        <!-- Slim Sub-Strip for Active Chat Title, Latency & Folder Switcher -->
-        <div class="topbar-sub-strip">
-            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                <span id="activeChatTitle" style="font-weight:700; color:var(--text-main); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">New Conversation</span>
-                <span>•</span>
-                <span id="wsStatusText">Connecting...</span>
-                <span id="activeGemBadge" class="chip-btn active" style="display:none; padding:2px 8px; font-size:10.5px;" onclick="clearActiveGem()" title="Click to clear persona"></span>
-            </div>
-            <select id="activeChatFolderSelect" class="kiza-select" style="width:auto; padding:3px 9px; font-size:11px; border-radius:999px;" onchange="changeActiveChatFolder(this.value)" title="Chat Folder">
-                <option value="General">📁 General</option>
-                <option value="Coding">💻 Coding</option>
-                <option value="Studies">📚 Studies</option>
-                <option value="Admin">🛡️ Admin</option>
-            </select>
-        </div>
+.sidebar {
+    width: 274px;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--card-border);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 11px max(10px, calc(var(--safe-bottom) + 8px)) 11px;
+    gap: 7px;
+    flex-shrink: 0;
+    transition: transform 0.22s ease, margin-left 0.22s ease;
+    z-index: 100;
+    overflow: hidden;
+    transform: translate3d(0, 0, 0);
+}
+.sidebar.collapsed { margin-left: -274px; }
 
-        <!-- Chat Viewport + Signature Hero Welcome Screen -->
-        <div class="chat-viewport">
-            <section id="actionLog" class="chat-feed"></section>
-            <div class="hero-welcome">
-                <span class="kiza-logo-wrap hero"><img class="kiza-brand-logo" src="./logo.png" data-fallbacks="./kiza-logo.png,./KIZA.png,./kiza.png,./icon.png,./icons/kiza-192.png,./icons/kiza-512.png" alt="KIZA" onerror="kizaLogoFallback(this)" /></span>
-                <div class="hero-title">How can I help you today?</div>
-                <div class="hero-sub">KIZA • Multi-Format AI Command Hub</div>
+.sidebar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px;
+    flex-shrink: 0;
+}
+.brand-logo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 800;
+    font-size: 17px;
+    letter-spacing: -0.3px;
+    background: var(--accent-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
 
-                <div class="hero-pill-row">
-                    <button type="button" class="hero-action-pill featured" onclick="quickFillHeroPrompt('Give me today\'s top news headlines with verified sources')">📰 Today's News</button>
-                    <button type="button" class="hero-action-pill" onclick="quickFillHeroPrompt('Deep research Artificial Intelligence breakthroughs in 2026 and generate a 5-page PDF')">🚀 Research → PDF</button>
-                    <button type="button" class="hero-action-pill" onclick="quickFillHeroPrompt('Create a 3-sheet Excel (.xlsx) monthly budget tracker with live formulas')">📊 Excel (.xlsx)</button>
-                    <button type="button" class="hero-action-pill" onclick="quickFillHeroPrompt('Write a professional Word document (.docx) report on Renewable Energy in India')">📘 Word (.docx)</button>
-                    <button type="button" class="hero-action-pill" onclick="quickFillHeroPrompt('Create a 6-page Movie Theater themed PDF analyzing Spider-Man cinema history')">🎬 Movie Theater PDF</button>
-                    <button type="button" class="hero-action-pill" onclick="quickFillHeroPrompt('Quiz me with 5 interactive questions on Physics Laws of Motion')">📝 Quiz Me</button>
-                </div>
+.new-chat-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    padding: 7px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--card-shadow);
+    transition: border-color 0.15s ease;
+}
+.new-chat-pill:hover { border-color: var(--accent-primary); }
 
-                <div class="hero-intro-card">
-                    <b>&gt; [KIZA]:</b> Hi! Ask me for today's live news with clickable sources, Movie Theater PDFs, Word docs (.docx), Excel sheets (.xlsx), slide decks (.pptx), or runnable HTML apps! Attach up to 5 PDFs, Word docs, CSVs, or images (📎) to cross-reference, edit, or clone their exact format.
-                </div>
-            </div>
-        </div>
+.sidebar-tabs-row {
+    display: flex;
+    gap: 4px;
+    background: var(--bg-surface);
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    flex-shrink: 0;
+}
+.sidebar-tab-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+}
+.sidebar-tab-btn.active {
+    background: var(--card-bg);
+    color: var(--accent-primary);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
 
-        <!-- Floating Capsule Composer -->
-        <footer class="composer-wrap">
-            <div id="slashAutocompletePopup" class="slash-autocomplete-popup"></div>
+.sidebar-history-list {
+    flex: 1 1 0%;
+    min-height: 48px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-right: 2px;
+}
 
-            <div class="composer-inner">
-                <div id="multiFileBar" class="multi-file-bar"></div>
+.sidebar-chat-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-main);
+    cursor: pointer;
+    transition: background 0.15s ease;
+    white-space: nowrap;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.sidebar-chat-item:hover { background: var(--chip-hover); }
+.sidebar-chat-item.active { background: var(--chip-bg); color: var(--accent-primary); font-weight: 700; }
+.sidebar-chat-title { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.sidebar-chat-del {
+    opacity: 0.7;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 2px 5px;
+    border-radius: 5px;
+}
+.sidebar-chat-del:hover { color: var(--danger); background: rgba(239, 68, 68, 0.12); }
 
-                <div class="composer-input-row">
-                    <input id="multiFileInput" type="file" multiple accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json,.py,.js,.html,.css,image/*" style="display:none;" onchange="handleMultiFileAttachment(event)" />
-                    <button type="button" class="chip-btn" style="padding:7px 10px;" onclick="document.getElementById('multiFileInput').click()" title="Attach 1–5 files (PDF, DOCX, XLSX, CSV, Code, Images)">📎</button>
+.sidebar-section-card {
+    background: var(--bg-surface);
+    border-radius: 12px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+    max-height: 22vh;
+    overflow-y: auto;
+}
+.sidebar-grid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 
-                    <textarea id="commandInput" class="composer-textarea" rows="1" placeholder="Message KIZA, drop up to 5 files, or type / for admin commands..." oninput="handleComposerInput(this)" onkeydown="handleComposerKeydown(event)"></textarea>
+.sidebar-footer {
+    border-top: 1px solid var(--card-border);
+    padding-top: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+}
+.user-profile-Trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 9px;
+    padding: 6px 9px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+.user-profile-Trigger:hover { background: var(--chip-hover); }
+.face-thumb {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid var(--accent-primary);
+    object-fit: cover;
+    display: none;
+    flex-shrink: 0;
+}
 
-                    <button id="enhancePromptBtn" type="button" class="chip-btn" style="padding:7px 10px;" onclick="enhanceCurrentPrompt()" title="One-click Prompt Enhancer">✨</button>
-                    <button id="sendBtn" type="button" class="btn-primary" style="padding:8px 18px;" onclick="sendCommand()">Send</button>
-                </div>
+/* ZERO-OVERLAP WORKSPACE HEADER */
+.main-workspace {
+    flex: 1 1 0%;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    background: var(--bg-main);
+}
 
-                <div class="composer-controls-row">
-                    <div class="speed-pill-group" role="group" aria-label="Model Speed and Depth">
-                        <button id="speedPillFast" type="button" class="speed-pill" onclick="setSpeedMode('fast')" title="gpt-oss-20b • Ultra-fast">⚡ Fast</button>
-                        <button id="speedPillBalanced" type="button" class="speed-pill active" onclick="setSpeedMode('balanced')" title="gpt-oss-120b • Balanced">⚖️ Balanced</button>
-                        <button id="speedPillDeep" type="button" class="speed-pill" onclick="setSpeedMode('deep')" title="Two-pass Deep Verify">🧠 Deep Verify</button>
-                    </div>
+.workspace-header {
+    min-height: 48px;
+    padding: 5px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--card-border);
+    flex-shrink: 0;
+    gap: 8px;
+    background: var(--bg-main);
+    z-index: 30;
+    overflow: hidden;
+}
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+.desktop-only-tools { display: flex; align-items: center; gap: 5px; }
 
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <select id="personalitySelect" class="kiza-select" style="width:auto; padding:4px 10px; font-size:11.5px; border-radius:999px;">
-                            <option value="helpful">Friendly</option>
-                            <option value="energetic">Energetic</option>
-                            <option value="formal">Formal</option>
-                        </select>
-                        <button id="clearAllAttachmentsBtn" type="button" class="chip-btn" style="display:none; color:var(--danger);" onclick="clearAllAttachedFiles()">✕ Clear Files</button>
-                    </div>
-                </div>
-            </div>
-        </footer>
-    </main>
-</div>
+#headerToolsMenu {
+    position: absolute;
+    top: 52px;
+    right: 12px;
+    width: 245px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 10px;
+    box-shadow: var(--card-shadow);
+    z-index: 60;
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+#headerToolsMenu.open { display: grid; }
 
-<!-- ==========================================================
-     7. SETTINGS & PERSONALIZE MODAL
-     ========================================================== -->
-<div id="settingsModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">🎨 Personalize & Security Settings</h3>
-            <button type="button" class="chip-btn" onclick="closeSettings()">✕</button>
-        </div>
-        <div class="modal-body">
-            <div style="font-size:12px; font-weight:800; color:#38bdf8;">KIZA Accent & Density Studio (Saved Per Account)</div>
-            <div class="accent-swatch-grid">
-                <button type="button" class="accent-swatch-btn active" data-preset="kiza-emerald" onclick="selectKizaAccentPreset('kiza-emerald')">
-                    <span class="swatch-dot" style="background:#10b981;"></span> KIZA Emerald
-                </button>
-                <button type="button" class="accent-swatch-btn" data-preset="kiza-obsidian" onclick="selectKizaAccentPreset('kiza-obsidian')">
-                    <span class="swatch-dot" style="background:#cbd5e1;"></span> KIZA Midnight Obsidian
-                </button>
-                <button type="button" class="accent-swatch-btn" data-preset="kiza-solar" onclick="selectKizaAccentPreset('kiza-solar')">
-                    <span class="swatch-dot" style="background:#f59e0b;"></span> KIZA Solar Gold
-                </button>
-                <button type="button" class="accent-swatch-btn" data-preset="kiza-violet" onclick="selectKizaAccentPreset('kiza-violet')">
-                    <span class="swatch-dot" style="background:#a855f7;"></span> KIZA Cyber Violet
-                </button>
-            </div>
+.battery-hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--chip-bg);
+    border: 1px solid var(--card-border);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-main);
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+.battery-hud-pill.low-power {
+    border-color: var(--warning);
+    color: var(--warning);
+    background: rgba(245, 158, 11, 0.12);
+}
 
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                <label class="field-stack" style="font-size:12px;">Theme Base
-                    <select id="themeSelect" class="kiza-select" onchange="saveSettings(); syncQuickThemeLabel();">
-                        <option value="dark">Dark Mode</option>
-                        <option value="light">Light Mode</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">KIZA Color Preset
-                    <select id="accentPresetSelect" class="kiza-select" onchange="saveSettings()">
-                        <option value="kiza-emerald">KIZA Emerald</option>
-                        <option value="kiza-obsidian">KIZA Midnight Obsidian</option>
-                        <option value="kiza-solar">KIZA Solar Gold</option>
-                        <option value="kiza-violet">KIZA Cyber Violet</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">Layout Density
-                    <select id="densitySelect" class="kiza-select" onchange="saveSettings()">
-                        <option value="comfortable">Comfortable</option>
-                        <option value="compact">Compact</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">Font Size
-                    <select id="fontSizeSelect" class="kiza-select" onchange="saveSettings()">
-                        <option value="small">Small</option>
-                        <option value="normal">Normal</option>
-                        <option value="large">Large</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">Default Voice Reply
-                    <select id="voiceDefaultSelect" class="kiza-select" onchange="saveSettings()">
-                        <option value="off">Off</option>
-                        <option value="on">On</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">Toast Notifications
-                    <select id="showNotifsSelect" class="kiza-select" onchange="saveSettings()">
-                        <option value="on">On</option>
-                        <option value="off">Off</option>
-                    </select>
-                </label>
-            </div>
+.icon-btn {
+    background: var(--chip-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    height: 31px;
+    min-width: 31px;
+    width: auto;
+    padding: 0 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    position: relative;
+}
+.icon-btn:hover { background: var(--chip-hover); border-color: var(--chip-border); }
+.personalize-btn {
+    background: linear-gradient(135deg, rgba(0, 242, 254, 0.15) 0%, rgba(79, 70, 229, 0.15) 100%);
+    border: 1px solid var(--accent-primary);
+    color: var(--accent-primary);
+    font-weight: 700;
+}
 
-            <hr style="border:none; border-top:1px solid var(--card-border);" />
+.floating-vision-widget {
+    position: absolute;
+    top: 52px;
+    right: 12px;
+    width: 196px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 9px;
+    box-shadow: var(--card-shadow);
+    z-index: 45;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+}
+.floating-vision-widget.open { display: flex; }
+.camera-box {
+    width: 100%;
+    height: 100px;
+    background: #0f172a;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+}
 
-            <div style="font-size:12px; font-weight:800; color:#38bdf8;">🛡️ Security & Auto-Lock</div>
-            <label class="field-stack" style="font-size:12px;">Idle Auto-Lock Timer
-                <select id="idleLockSelect" class="kiza-select" onchange="saveSettings()">
-                    <option value="5">5 Minutes</option>
-                    <option value="15">15 Minutes (Default)</option>
-                    <option value="30">30 Minutes</option>
-                    <option value="60">60 Minutes</option>
-                    <option value="off">Off (Never Auto-Lock)</option>
-                </select>
-            </label>
+.chat-scroll-area {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: clamp(6px, 1.5vh, 14px) 12px 6px 12px;
+    display: block;
+}
+.chat-max-width {
+    width: 100%;
+    max-width: 800px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-bottom: 6px;
+}
 
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
-                <input id="strictFaceLoginToggle" type="checkbox" onchange="toggleMandatoryFaceLogin(this.checked)" />
-                <span>Require 3D Face Scan on every login (when enrolled)</span>
-            </label>
+.kiza-welcome-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: clamp(2px, 0.8vh, 8px) 8px 2px 8px;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.core-assembly {
+    position: relative;
+    width: calc(var(--hero-orb-size) + 18px);
+    height: calc(var(--hero-orb-size) + 18px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+#orbSpectrumCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+}
+.core-orb {
+    width: var(--hero-orb-size) !important;
+    height: var(--hero-orb-size) !important;
+    aspect-ratio: 1 / 1;
+    border-radius: 50% !important;
+    border: 2px solid #00f2fe;
+    box-shadow: 0 0 18px rgba(0, 242, 254, 0.5);
+    z-index: 2;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #071324 !important;
+    transition: transform 0.08s linear;
+}
+.core-orb img { width: 100% !important; height: 100% !important; object-fit: cover !important; border-radius: 50% !important; display: block; }
+.core-orb.processing { box-shadow: 0 0 28px #00f2fe; }
+.core-ring { display: none; }
 
-            <div style="display:flex; gap:8px;">
-                <input id="newBackupPinInput" class="kiza-input" type="password" inputmode="numeric" maxlength="6" placeholder="Update 4–6 Digit Backup PIN" />
-                <button type="button" class="btn-primary" style="white-space:nowrap;" onclick="saveNewBackupPin()">Update PIN</button>
-            </div>
+.welcome-greeting {
+    font-size: clamp(15.5px, 2.3vh, 20px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    line-height: 1.22;
+    background: var(--accent-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin: 0;
+}
+.welcome-sub { font-size: 10.5px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.3px; margin-top: -2px; }
+.status-text {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 600;
+    background: var(--chip-bg);
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                <span style="font-size:12px; font-weight:700;">Active Devices</span>
-                <button type="button" class="chip-btn" style="color:var(--danger);" onclick="logoutAllOtherDevices()">Sign Out Other Devices</button>
-            </div>
-            <div id="activeDevicesList" class="field-stack"></div>
+#voiceHologramBox {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(2, 132, 199, 0.1);
+    border: 1px solid var(--accent-primary);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent-primary);
+    max-width: 500px;
+    text-align: center;
+}
+#publicCmds { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
 
-            <button type="button" class="btn-primary" onclick="saveSettings(); syncQuickThemeLabel(); closeSettings();">✓ Save & Close</button>
-        </div>
-    </div>
-</div>
+.log-box, .logs-viewer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: var(--chat-font-size, 13.5px);
+    line-height: 1.52;
+    color: var(--text-main);
+}
+body.density-compact .log-box { gap: 4px; }
+body.density-compact .log-box > div { padding: 6px 10px; }
+.logs-viewer {
+    max-height: 310px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: var(--bg-surface);
+    padding: 10px;
+    border-radius: 14px;
+    border: 1px solid var(--card-border);
+}
+.log-box > div, .logs-viewer > div {
+    padding: 10px 13px;
+    border-radius: 14px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    word-break: break-word;
+    white-space: pre-wrap;
+}
 
-<!-- ==========================================================
-     8. BACKUP PIN UNLOCK GATE MODAL
-     ========================================================== -->
-<div id="pinGateModal" class="modal-backdrop" style="z-index:3600;">
-    <div class="auth-card" style="max-width:360px; text-align:center;">
-        <h3 style="font-size:17px;">🔒 KIZA Session Locked</h3>
-        <p id="pinGateMsg" style="font-size:12.5px; color:var(--text-muted);">Enter your 4–6 digit Backup PIN to continue.</p>
-        <input id="pinGateInput" class="kiza-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" style="text-align:center; letter-spacing:8px; font-size:20px; font-weight:800;" onkeydown="if(event.key==='Enter') submitPinGate()" />
-        <div id="pinGateError" style="font-size:12px; color:var(--danger); min-height:16px;"></div>
-        <button type="button" class="btn-primary" onclick="submitPinGate()">Unlock</button>
-        <button type="button" class="btn-ghost" onclick="forceLogout()">Switch Account / Logout</button>
-    </div>
-</div>
+.msg-action-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid var(--card-border);
+    flex-wrap: wrap;
+}
+.msg-action-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+}
+.msg-action-btn:hover { color: var(--accent-primary); border-color: var(--accent-primary); }
+.msg-action-btn.pinned { color: var(--warning); border-color: var(--warning); background: rgba(245, 158, 11, 0.1); }
 
-<!-- ==========================================================
-     9. PROFILE & ENCRYPTED MEMORY VAULT MODAL
-     ========================================================== -->
-<div id="profileMemoryModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">🧠 Profile & Encrypted Memory Vault</h3>
-            <button type="button" class="chip-btn" onclick="closeProfileMemoryModal()">✕</button>
-        </div>
-        <div class="modal-body">
-            <input id="profEmailInput" class="kiza-input" type="email" placeholder="Contact Email" />
-            <input id="profAgeInput" class="kiza-input" type="text" placeholder="Age / Grade / Role" />
-            <textarea id="profBioInput" class="kiza-textarea" rows="2" placeholder="Short bio about you..."></textarea>
-            <textarea id="profMemoryNotesInput" class="kiza-textarea" rows="5" placeholder="Saved personal preferences & facts (AES encrypted at rest)..."></textarea>
-            <button type="button" class="btn-primary" onclick="saveProfileMemoryVault()">💾 Save Encrypted Memory</button>
-        </div>
-    </div>
-</div>
+.chart-widget-card, .mermaid-diagram-card {
+    background: var(--card-bg) !important;
+    border: 1.5px solid var(--accent-primary) !important;
+    border-radius: 16px !important;
+    padding: 13px !important;
+    margin-top: 5px;
+    overflow-x: auto;
+    white-space: normal !important;
+}
+.mermaid-svg-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 10px;
+    background: #ffffff;
+    border-radius: 12px;
+    overflow-x: auto;
+}
 
-<!-- ==========================================================
-     10. VISUAL ADMIN COMMAND DASHBOARD MODAL (RANKS 1–3)
-     ========================================================== -->
-<div id="adminDashboardModal" class="modal-backdrop">
-    <div class="modal-box wide">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">🛡️ Visual Admin Command Dashboard</h3>
-            <div style="display:flex; gap:6px;">
-                <button type="button" class="chip-btn" onclick="refreshActiveAdminTab()">↻ Refresh</button>
-                <button type="button" class="chip-btn" onclick="closeAdminDashboardModal()">✕</button>
-            </div>
-        </div>
-        <div class="modal-body">
-            <div class="admin-tabs">
-                <button id="adminTabBtnUsers" type="button" class="admin-tab-btn active" onclick="switchAdminTab('users')">👥 Users & Roles</button>
-                <button id="adminTabBtnBans" type="button" class="admin-tab-btn" onclick="switchAdminTab('bans')">🚫 Active Bans</button>
-                <button id="adminTabBtnRatelimits" type="button" class="admin-tab-btn" onclick="switchAdminTab('ratelimits')">⚡ Rate Limits</button>
-                <button id="adminTabBtnLogs" type="button" class="admin-tab-btn" onclick="switchAdminTab('logs')">📜 Security Logs</button>
-            </div>
+.streaming-cursor::after {
+    content: "●";
+    display: inline-block;
+    margin-left: 5px;
+    color: var(--accent-primary);
+    animation: blinkCursor 0.6s infinite alternate;
+}
+@keyframes blinkCursor { from { opacity: 1; } to { opacity: 0.2; } }
 
-            <div id="adminTabUsers" class="field-stack">
-                <input id="adminUserSearchInput" class="kiza-input" type="search" placeholder="Filter users by email, display name, or role..." oninput="renderAdminUsersTable()" />
-                <div id="adminUsersContainer" class="field-stack"></div>
-            </div>
+.composer-wrapper {
+    width: 100%;
+    padding: 5px 10px max(8px, calc(var(--safe-bottom) + 6px)) 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-main);
+    border-top: 1px solid var(--card-border);
+    flex-shrink: 0;
+    z-index: 25;
+}
+.input-container {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 800px;
+    gap: 4px;
+    background: var(--input-bg);
+    padding: 6px 10px;
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+    box-shadow: var(--card-shadow);
+    transition: border-color 0.15s ease;
+}
+.input-container:focus-within { border-color: var(--accent-primary); }
+.kiza-ai-disclaimer { font-size: 10px; line-height: 1.2; color: var(--text-muted); text-align: center; font-weight: 500; user-select: none; padding: 0 4px; }
 
-            <div id="adminTabBans" class="field-stack" style="display:none;">
-                <div style="display:grid; grid-template-columns:1.4fr 0.7fr 0.7fr 1.2fr auto; gap:6px;">
-                    <input id="adminQuickBanTarget" class="kiza-input" placeholder="Email or IP address" />
-                    <select id="adminQuickBanType" class="kiza-select">
-                        <option value="user">User</option>
-                        <option value="ip">IP</option>
-                    </select>
-                    <select id="adminQuickBanDuration" class="kiza-select">
-                        <option value="15m">15m</option>
-                        <option value="1h" selected>1h</option>
-                        <option value="24h">24h</option>
-                        <option value="7d">7d</option>
-                        <option value="perm">Perm</option>
-                    </select>
-                    <input id="adminQuickBanReason" class="kiza-input" placeholder="Reason" />
-                    <button type="button" class="btn-primary" onclick="submitAdminQuickBan()">Ban</button>
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:12px; color:var(--text-muted);">Active IP & Account Bans</span>
-                    <button type="button" class="chip-btn" onclick="adminUnbanTarget('all')">🔓 Unban All</button>
-                </div>
-                <div id="adminBansContainer" class="field-stack"></div>
-            </div>
+.input-row { display: flex; gap: 5px; width: 100%; align-items: center; }
+.input-row input[type="text"] {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 6px 5px;
+    font-size: 14px;
+    color: var(--text-main);
+    flex: 1;
+    min-width: 65px;
+}
 
-            <div id="adminTabRatelimits" class="field-stack" style="display:none;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:12px; color:var(--text-muted);">Live 60-Second Request Buckets (Cap: 120 req/min)</span>
-                    <button type="button" class="chip-btn" onclick="adminResetRateLimits()">🧹 Clear Buckets</button>
-                </div>
-                <div id="adminRateLimitsContainer" class="field-stack"></div>
-            </div>
+.mic-lang-select {
+    width: auto !important;
+    padding: 4px 7px !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    border-radius: 999px !important;
+    background: var(--chip-bg) !important;
+    color: var(--accent-primary) !important;
+    cursor: pointer;
+    flex-shrink: 0;
+}
 
-            <div id="adminTabLogs" class="field-stack" style="display:none;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:12px; color:var(--text-muted);">Recent Threat & Auth Incidents</span>
-                    <button id="adminClearLogsBtn" type="button" class="chip-btn" style="color:var(--danger);" onclick="adminClearAllSecurityLogs()">🗑️ Clear All Logs</button>
-                </div>
-                <div id="adminLogsContainer" class="field-stack"></div>
-            </div>
-        </div>
-    </div>
-</div>
+.chip-btn {
+    background: var(--chip-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    padding: 4px 10px;
+    font-family: inherit;
+    font-size: 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-weight: 600;
+    width: 100%;
+    text-align: center;
+    white-space: nowrap;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.chip-btn:hover { background: var(--chip-hover); border-color: var(--chip-border); }
 
-<!-- ==========================================================
-     11. TELEMETRY & LIVE TRAFFIC CHARTS MODAL
-     ========================================================== -->
-<div id="telemetryModal" class="modal-backdrop">
-    <div class="modal-box wide">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">📊 Real-Time System Telemetry & Traffic Charts</h3>
-            <div style="display:flex; gap:6px;">
-                <button type="button" class="chip-btn" onclick="refreshTelemetryData()">↻ Refresh</button>
-                <button type="button" class="chip-btn" onclick="closeTelemetryModal()">✕</button>
-            </div>
-        </div>
-        <div class="modal-body">
-            <div id="telemetryKpiGrid" class="telemetry-kpi-grid"></div>
-            <div class="telemetry-charts-grid">
-                <div class="chart-panel">
-                    <div style="font-size:11.5px; font-weight:700; color:#38bdf8;">Requests / Hour</div>
-                    <canvas id="telemetryHourlyChart"></canvas>
-                </div>
-                <div class="chart-panel">
-                    <div style="font-size:11.5px; font-weight:700; color:#38bdf8;">Groq Latency History (ms)</div>
-                    <canvas id="telemetryLatencyChart"></canvas>
-                </div>
-                <div class="chart-panel">
-                    <div style="font-size:11.5px; font-weight:700; color:#38bdf8;">Top Commands & Modes</div>
-                    <canvas id="telemetryCommandsChart"></canvas>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+.send-btn {
+    background: var(--accent-primary);
+    border: none;
+    color: #ffffff;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+body.dark-mode .send-btn { color: #0f172a; }
 
-<!-- ==========================================================
-     12. OWNER TOP NOTICE BAR PUBLISHER MODAL (RANKS 1–2)
-     ========================================================== -->
-<div id="noticePublisherModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">📢 Live Top Notice Bar Publisher</h3>
-            <button type="button" class="chip-btn" onclick="closeNoticePublisherModal()">✕</button>
-        </div>
-        <div class="modal-body">
-            <p style="font-size:12px; color:var(--text-muted);">Push a real-time announcement banner across all connected WebSocket sessions.</p>
-            <textarea id="noticeMsgInput" class="kiza-textarea" rows="3" placeholder="e.g. Scheduled maintenance at 11:00 PM IST — save your chats."></textarea>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                <label class="field-stack" style="font-size:12px;">Urgency Style
-                    <select id="noticeLevelSelect" class="kiza-select">
-                        <option value="info">Emerald Info</option>
-                        <option value="warn">Amber Warning</option>
-                        <option value="urgent">Red Urgent Alert</option>
-                    </select>
-                </label>
-                <label class="field-stack" style="font-size:12px;">Auto-Expire Countdown
-                    <select id="noticeDurationSelect" class="kiza-select">
-                        <option value="15">15 Minutes</option>
-                        <option value="60" selected>1 Hour</option>
-                        <option value="360">6 Hours</option>
-                        <option value="1440">24 Hours</option>
-                        <option value="0">Until Manually Cleared</option>
-                    </select>
-                </label>
-            </div>
-            <div style="display:flex; gap:8px;">
-                <button type="button" class="btn-primary" style="flex:1;" onclick="publishTopAnnouncement()">📢 Push Notice Bar Live</button>
-                <button type="button" class="btn-ghost" style="color:var(--danger);" onclick="clearTopAnnouncement()">Clear Active Notice</button>
-            </div>
-        </div>
-    </div>
-</div>
+.live-call-btn {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    border: none;
+    color: #ffffff;
+    height: 31px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+}
 
-<!-- ==========================================================
-     13. AUTO-MANAGED UPDATES MODAL (READ-ONLY FOR ALL RANKS)
-     ========================================================== -->
-<div id="updatesModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <div>
-                <h3 style="font-size:16px;">🚀 KIZA Automatic Release History</h3>
-                <div style="font-size:11px; color:#38bdf8;">Published automatically on each release • Read-only</div>
-            </div>
-            <button type="button" class="chip-btn" onclick="closeUpdatesModal()">✕</button>
-        </div>
-        <div id="updatesListContainer" class="modal-body"></div>
-    </div>
-</div>
+.unread-badge {
+    background: var(--danger);
+    color: #ffffff;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    display: none;
+}
+.unread-badge.active { display: inline-block; }
 
-<!-- ==========================================================
-     14. CUSTOM PERSONAS ("GEMS") MODAL
-     ========================================================== -->
-<div id="gemsModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">💎 Custom Personas (Gems)</h3>
-            <button type="button" class="chip-btn" onclick="closeGemsModal()">✕</button>
-        </div>
-        <div class="modal-body">
-            <div style="display:grid; grid-template-columns:64px 1fr; gap:8px;">
-                <input id="gemEmojiInput" class="kiza-input" maxlength="4" value="💎" style="text-align:center;" />
-                <input id="gemNameInput" class="kiza-input" maxlength="36" placeholder="Persona Name (e.g. Physics Tutor)" />
-            </div>
-            <textarea id="gemPromptInput" class="kiza-textarea" rows="3" placeholder="System instructions for this persona..."></textarea>
-            <button type="button" class="btn-primary" onclick="saveNewGem()">＋ Save Persona</button>
-            <div id="gemsListContainer" class="field-stack"></div>
-        </div>
-    </div>
-</div>
+.code-block-card {
+    background: #0f172a !important;
+    border: 1px solid #334155 !important;
+    border-radius: 14px !important;
+    padding: 0 !important;
+    overflow: hidden;
+    margin-top: 5px;
+    white-space: normal !important;
+}
+.code-block-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 11px;
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: #38bdf8;
+    font-weight: 600;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.code-block-pre {
+    margin: 0;
+    padding: 11px 13px;
+    overflow-x: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: #f8fafc;
+    max-height: 230px;
+    line-height: 1.5;
+}
 
-<!-- ==========================================================
-     15. LOGIN AUDIT LOG MODAL (FILTER + 1-CLICK CSV / PDF EXPORT)
-     ========================================================== -->
-<div id="loginAuditModal" class="modal-backdrop">
-    <div class="modal-box wide">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">🧾 Security Login Audit Log</h3>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="chip-btn" onclick="exportLoginAuditCSV()">⬇ Export CSV</button>
-                <button type="button" class="chip-btn" onclick="exportLoginAuditPDF()">📄 Export PDF</button>
-                <button type="button" class="chip-btn" onclick="closeLoginAuditModal()">✕</button>
-            </div>
-        </div>
-        <div class="modal-body">
-            <div style="display:grid; grid-template-columns:1fr 160px auto; gap:8px;">
-                <input id="auditSearchInput" class="kiza-input" type="search" placeholder="Filter by username, email, IP, device, or location..." oninput="fetchAndRenderLoginAudit()" />
-                <select id="auditStatusFilter" class="kiza-select" onchange="fetchAndRenderLoginAudit()">
-                    <option value="all">All Statuses</option>
-                    <option value="success">Success Only</option>
-                    <option value="failed">Failed Only</option>
-                </select>
-                <button type="button" class="btn-ghost" onclick="fetchAndRenderLoginAudit()">↻</button>
-            </div>
-            <div id="loginAuditListContainer" class="field-stack"></div>
-        </div>
-    </div>
-</div>
+.quiz-card {
+    background: var(--card-bg) !important;
+    border: 1.5px solid var(--accent-primary) !important;
+    border-radius: 16px !important;
+    padding: 13px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    white-space: normal !important;
+}
+.quiz-question-box {
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.quiz-opt-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+.quiz-opt-btn:hover:not(:disabled) { border-color: var(--accent-primary); background: var(--chip-hover); }
+.quiz-opt-btn.correct { background: rgba(16, 185, 129, 0.18) !important; border-color: var(--success) !important; color: var(--success) !important; }
+.quiz-opt-btn.wrong { background: rgba(239, 68, 68, 0.18) !important; border-color: var(--danger) !important; color: var(--danger) !important; }
 
-<!-- ==========================================================
-     16. NOTIFICATIONS MODAL & SANDBOX LIVE APP RUNNER MODAL
-     ========================================================== -->
-<div id="notificationsModal" class="modal-backdrop">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 style="font-size:16px;">🔔 Notifications</h3>
-            <div style="display:flex; gap:6px;">
-                <button type="button" class="chip-btn" onclick="clearAllNotifications()">Clear All</button>
-                <button type="button" class="chip-btn" onclick="closeNotificationsModal()">✕</button>
-            </div>
-        </div>
-        <div id="notificationsListContainer" class="modal-body"></div>
-    </div>
-</div>
+#attachmentPreviewBar {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    font-size: 11.5px;
+}
+#attachmentThumb { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; border: 1px solid var(--accent-primary); }
+.attach-smart-actions { display: flex; gap: 5px; flex-wrap: wrap; padding-top: 5px; border-top: 1px solid var(--card-border); }
+.attach-action-pill {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    color: var(--accent-primary);
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
 
-<div id="sandboxModal" class="modal-backdrop">
-    <div class="modal-box wide" style="height:84vh;">
-        <div class="modal-header">
-            <h3 id="sandboxTitle" style="font-size:15px;">▶ Live Sandbox Runner</h3>
-            <button type="button" class="chip-btn" onclick="closeSandboxModal()">✕</button>
-        </div>
-        <iframe id="sandboxFrame" sandbox="allow-scripts allow-forms allow-modals" style="flex:1; width:100%; border:none; background:#ffffff;"></iframe>
-    </div>
-</div>
+.web-search-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid var(--success);
+    color: var(--success);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+}
 
-<!-- Toast Notification Stack -->
-<div id="toastStack" class="toast-stack"></div>
+#slashAutocomplete {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    width: 100%;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    box-shadow: var(--card-shadow);
+    max-height: 220px;
+    overflow-y: auto;
+    display: none;
+    flex-direction: column;
+    z-index: 900;
+    padding: 5px;
+}
+.slash-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-radius: 9px; cursor: pointer; font-size: 11.5px; gap: 8px; }
+.slash-item:hover, .slash-item.selected { background: var(--chip-hover); }
+.slash-cmd-name { font-weight: 700; color: var(--accent-primary); font-family: 'JetBrains Mono', monospace; }
+.slash-cmd-desc { font-size: 10.5px; color: var(--text-muted); }
 
-<!-- Repo Logo Auto-Fallback, Sidebar Toggle & Quick Light/Dark Helper -->
-<script>
-function kizaLogoFallback(img) {
-    const list = (img.dataset.fallbacks || "").split(",").filter(Boolean);
-    if (list.length) {
-        const next = list.shift();
-        img.dataset.fallbacks = list.join(",");
-        img.src = next;
-        return;
+input[type="text"], input[type="password"], input[type="email"], input[type="number"], input[type="search"], select, textarea {
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 8px 11px;
+    color: var(--text-main);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    width: 100%;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 500;
+    padding: 10px;
+}
+.auth-card, .logs-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-shadow);
+    border-radius: 18px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 440px;
+    max-height: calc(var(--app-height, 100%) - 24px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.logs-card { max-width: 720px; }
+
+.section-title {
+    font-size: 12.5px;
+    color: var(--text-main);
+    font-weight: 700;
+    border-bottom: 1px solid var(--card-border);
+    padding-bottom: 7px;
+    margin-bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.auth-tabs { display: flex; gap: 5px; }
+.tab-btn {
+    flex: 1;
+    padding: 7px 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 9px;
+    white-space: nowrap;
+}
+.tab-btn.active { border-color: var(--accent-primary); color: var(--accent-primary); background: var(--chip-bg); }
+
+.notif-item, .update-card, .profile-list-item {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    white-space: normal !important;
+}
+.profile-list-item { flex-direction: row; justify-content: space-between; align-items: center; padding: 9px 12px; min-height: 42px; flex-shrink: 0; }
+.notif-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.notif-tag { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--chip-hover); color: var(--accent-primary); }
+.notif-meta { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); }
+.mugshot-img { width: 60px; height: 48px; object-fit: cover; border-radius: 8px; border: 2px solid var(--danger); }
+.ppt-slide-preview { border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+
+.telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+.telemetry-box { background: var(--bg-surface); border: 1px solid var(--card-border); border-top: 3px solid var(--accent-primary); border-radius: 12px; padding: 10px 12px; }
+.telemetry-val { font-size: 18px; font-weight: 800; color: var(--accent-primary); font-family: 'JetBrains Mono', monospace; margin-top: 3px; }
+
+#notificationBox {
+    position: fixed;
+    top: calc(12px + var(--safe-top));
+    right: -420px;
+    width: 295px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-shadow);
+    padding: 10px 13px;
+    border-radius: 14px;
+    z-index: 9999;
+    transition: right 0.28s ease;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+}
+#notificationBox.show { right: 12px; }
+.notify-title { font-weight: 700; font-size: 11.5px; color: var(--accent-primary); }
+
+@media (max-width: 1240px) { .desktop-only-tools { display: none !important; } }
+@media (max-width: 1020px) { #pingHudPill, #batteryHudPill { display: none !important; } }
+@media (max-height: 680px) {
+    :root { --hero-orb-size: 38px; --logo-size: 26px; }
+    .kiza-welcome-card { padding: 2px 6px; gap: 2px; }
+    .welcome-greeting { font-size: 15px; }
+    .welcome-sub { display: none; }
+    .composer-wrapper { padding: 3px 8px max(6px, calc(var(--safe-bottom) + 4px)) 8px; gap: 2px; }
+    .input-container { padding: 4px 9px; gap: 3px; }
+    .kiza-ai-disclaimer { font-size: 9.5px; }
+}
+@media (max-width: 860px) {
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: var(--app-height, 100%);
+        max-height: var(--app-height, 100%);
+        transform: translateX(-100%);
+        margin-left: 0 !important;
+        box-shadow: 10px 0 30px rgba(0, 0, 0, 0.25);
     }
-    img.onerror = null;
-    // Crisp infinity-link vector fallback matching your KIZA logo
-    img.src = "data:image/svg+xml;utf8," + encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00f0ff"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient></defs><rect width="80" height="80" fill="#091326"/><path d="M27 49c-5.5 0-10-4.5-10-10s4.5-10 10-10c4.8 0 8.2 3.1 13 9.2 4.8 6.1 8.2 10.8 13 10.8 5.5 0 10-4.5 10-10s-4.5-10-10-10c-3.9 0-6.9 2.1-9.9 5.9" fill="none" stroke="url(#g)" stroke-width="6.5" stroke-linecap="round"/><path d="M36.9 43.1C33.9 46.9 30.9 49 27 49" fill="none" stroke="url(#g)" stroke-width="6.5" stroke-linecap="round"/></svg>'
-    );
+    .sidebar.mobile-open { transform: translateX(0); }
+    .sidebar-backdrop.mobile-open { display: block; }
+    .workspace-header { min-height: 46px; padding: 4px 8px; }
+    .status-text { max-width: 78px; font-size: 9.5px; padding: 2px 6px; }
+    #wakeToggleBtn { display: none; }
 }
 
-function toggleSidebarResponsive() {
-    const sb = document.getElementById("sidebarDrawer");
-    if (!sb) return;
-    if (window.innerWidth <= 860) sb.classList.toggle("open");
-    else sb.classList.toggle("desktop-collapsed");
+/* ==========================================================
+   SPLIT-SCREEN LIVE STUDIO MODE (CHAT LEFT | STUDIO RIGHT)
+   ========================================================== */
+body.split-studio-open .app-shell { width: 48vw; transition: width 0.22s ease; }
+body.split-studio-open .modal-overlay.split-docked {
+    left: 48vw !important;
+    width: 52vw !important;
+    background: transparent !important;
+    padding: 0 !important;
+    pointer-events: none;
+    justify-content: flex-end;
+    align-items: stretch;
 }
-
-function syncQuickThemeLabel() {
-    const btn = document.getElementById("quickThemeBtn");
-    if (!btn) return;
-    const isLight = document.body.classList.contains("light-mode");
-    btn.innerText = isLight ? "🌙 Dark" : "☀️ Light";
+body.split-studio-open .modal-overlay.split-docked .logs-card {
+    pointer-events: auto;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 0 !important;
+    border-left: 2px solid var(--accent-primary) !important;
+    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.25);
 }
-
-function quickToggleLightDark() {
-    if (typeof userSettings !== "undefined") {
-        userSettings.theme = (userSettings.theme === "light") ? "dark" : "light";
-        if (typeof persistUserSettings === "function") persistUserSettings();
-        if (typeof applySettings === "function") applySettings();
-    } else {
-        document.body.classList.toggle("light-mode");
+body.split-studio-open .modal-overlay.split-docked #filePreviewViewport,
+body.split-studio-open .modal-overlay.split-docked #codeSandboxIframe {
+    max-height: calc(100vh - 145px) !important;
+    height: calc(100vh - 145px) !important;
+}
+@media (max-width: 960px) {
+    body.split-studio-open .app-shell { width: 100vw; }
+    body.split-studio-open .modal-overlay.split-docked {
+        left: 0 !important;
+        width: 100vw !important;
+        padding: 10px !important;
+        background: rgba(15, 23, 42, 0.65) !important;
     }
-    syncQuickThemeLabel();
 }
 
-function quickFillHeroPrompt(text) {
-    const inp = document.getElementById("commandInput");
-    if (!inp) return;
-    inp.value = text;
-    if (typeof autoResizeComposer === "function") autoResizeComposer(inp);
-    inp.focus();
+/* ==========================================================
+   KIZA v13.0 FEATURE ADD-ONS (BLENDS INTO ORIGINAL UI)
+   ========================================================== */
+#topNoticeBar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9600;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 6px 14px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border-bottom: 1px solid var(--card-border);
+    backdrop-filter: blur(10px);
+}
+#topNoticeBar.notice-info { background: rgba(16, 185, 129, 0.18); color: var(--text-main); }
+#topNoticeBar.notice-warn { background: rgba(245, 158, 11, 0.22); color: #fef3c7; }
+#topNoticeBar.notice-urgent { background: rgba(239, 68, 68, 0.25); color: #fee2e2; }
+.notice-countdown { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.25); }
+
+.sidebar-search-input {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    border-radius: 999px !important;
+    flex-shrink: 0;
+}
+.folder-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 3px; }
+.folder-header {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 6px;
+    border-radius: 7px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+}
+.folder-header:hover { background: var(--chip-hover); color: var(--text-main); }
+.folder-group.collapsed .folder-items { display: none; }
+.folder-items { display: flex; flex-direction: column; gap: 2px; }
+
+.composer-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 0 2px;
+}
+.speed-pill-group {
+    display: inline-flex;
+    background: var(--bg-surface);
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+}
+.speed-pill {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+.speed-pill.active {
+    background: var(--accent-primary);
+    color: #ffffff;
+}
+body.dark-mode .speed-pill.active { color: #04150e; }
+
+.multi-file-bar {
+    display: none;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 4px 2px;
+}
+.attached-file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--chip-bg);
+    border: 1px solid var(--accent-primary);
+    font-size: 11px;
+    font-weight: 600;
 }
 
-window.addEventListener("DOMContentLoaded", () => setTimeout(syncQuickThemeLabel, 120));
-</script>
+.source-chip-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; white-space: normal; }
+.source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    color: var(--accent-primary);
+    text-decoration: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    max-width: 230px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.source-chip:hover { border-color: var(--accent-primary); }
 
-<!-- Core KIZA Scripts -->
-<script src="./auth.js?v=13.0.2"></script>
-<script src="./studio.js?v=13.0.2"></script>
-<script src="./app.js?v=13.0.2"></script>
-</body>
-</html>
+.memory-suggest-chip {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px dashed var(--accent-primary);
+    background: var(--chip-bg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 11.5px;
+    white-space: normal;
+}
+
+.branch-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    font-size: 10.5px;
+    font-weight: 700;
+}
+.branch-pager button { background: none; border: none; color: var(--accent-primary); cursor: pointer; font-weight: 800; padding: 0 3px; }
+
+.code-card {
+    margin: 8px 0;
+    border-radius: 12px;
+    border: 1px solid #334155;
+    background: #0f172a;
+    color: #f8fafc;
+    overflow: hidden;
+    white-space: normal;
+}
+.code-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
+    font-size: 10.5px;
+}
+.code-lang-badge { font-weight: 700; text-transform: uppercase; color: #34d399; font-family: 'JetBrains Mono', monospace; }
+.code-card-tools { display: flex; gap: 4px; flex-wrap: wrap; }
+.code-card-body { overflow-x: auto; padding: 8px 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.5; }
+.code-card-body.wrap-lines .code-line-text { white-space: pre-wrap; word-break: break-word; }
+.code-line { display: flex; padding: 0 10px 0 0; }
+.code-line-num { min-width: 34px; padding: 0 8px 0 4px; text-align: right; color: #64748b; user-select: none; border-right: 1px solid rgba(255, 255, 255, 0.08); margin-right: 8px; }
+.code-line-text { white-space: pre; flex: 1; }
+
+.accent-swatch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.accent-swatch-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.accent-swatch-btn.active { border-color: var(--accent-primary); background: var(--chip-bg); }
+.swatch-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+
+.telemetry-charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 6px; }
+.chart-panel { padding: 10px; border-radius: 12px; border: 1px solid var(--card-border); background: var(--bg-surface); height: 185px; display: flex; flex-direction: column; gap: 4px; }
+.chart-panel canvas { flex: 1; min-height: 0; }
+
+.whats-new-badge {
+    display: none;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--accent-primary);
+    color: #04150e;
+    font-size: 8.5px;
+    font-weight: 800;
+    margin-left: 3px;
+}
